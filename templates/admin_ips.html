@@ -9,13 +9,20 @@
     {"texto": (ips | length) ~ " equipos registrados", "clase": "bg-secondary"},
 ] %}
 
-{{ ui.header("Control de Acceso por IP", "Administra qué módulos puede ver cada computadora de la red local", badges) }}
+{{ ui.header("Control de Acceso por IP", "Haz doble clic sobre un equipo para configurar sus módulos permitidos", badges) }}
 
 <div class="vet-toolbar">
     <div class="vet-toolbar-grupo">
-        {{ ui.boton("Agregar / Editar IP", "ti-plus", "btn-outline-primary", onclick="abrirModalIp()") }}
+        {{ ui.boton("Agregar IP", "ti-plus", "btn-outline-primary", onclick="abrirModalIp()") }}
     </div>
 </div>
+
+{% set ns = namespace(hay_eliminables=false) %}
+{% for ip in ips.keys() %}
+    {% if ip != "127.0.0.1" and ip != ip_actual %}
+        {% set ns.hay_eliminables = true %}
+    {% endif %}
+{% endfor %}
 
 <div class="card tabla-full">
     <div class="vet-tabla-wrap">
@@ -26,22 +33,34 @@
                     <th>Equipo / Descripción</th>
                     <th>Rol</th>
                     <th>Módulos permitidos</th>
-                    <th class="text-end">Acciones</th>
+                    {% if ns.hay_eliminables %}<th class="text-end">Acciones</th>{% endif %}
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="tbody-admin-ips">
                 {% for ip, info in ips.items() %}
-                <tr>
+                {% set es_protegida = (ip == "127.0.0.1" or ip == ip_actual) %}
+                <tr class="{{ 'opacity-75' if es_protegida else '' }}"
+                    style="cursor: {{ 'not-allowed' if es_protegida else 'pointer' }};"
+                    {% if not es_protegida %}
+                    data-ip="{{ ip }}"
+                    data-nombre="{{ info.nombre or '' }}"
+                    data-modulos='{{ info.modulos | tojson }}'
+                    {% endif %}>
                     <td class="fw-semibold font-monospace">{{ ip }}</td>
                     <td>{{ info.nombre or "—" }}</td>
                     <td>
-                        {% if ip in admin_ips %}
-                        <span class="badge bg-danger">Admin</span>
+                        {% if es_protegida %}
+                        <span class="badge bg-danger">Servidor / Principal</span>
+                        {% elif ip in admin_ips %}
+                        <span class="badge bg-warning">Admin</span>
                         {% else %}
                         <span class="badge bg-secondary">Usuario</span>
                         {% endif %}
                     </td>
                     <td>
+                        {% if es_protegida %}
+                        <span class="text-muted small">Acceso total (protegido)</span>
+                        {% else %}
                         <div class="d-flex flex-wrap gap-1">
                             {% for m in info.modulos %}
                             <span class="badge bg-primary">{{ nombres_modulos.get(m, m) }}</span>
@@ -49,19 +68,18 @@
                             <span class="text-muted small">Sin acceso</span>
                             {% endfor %}
                         </div>
+                        {% endif %}
                     </td>
-                    <td class="text-end text-nowrap">
-                        <button class="btn btn-sm btn-outline-primary" title="Editar"
-                            onclick='abrirModalIp({{ ip | tojson }}, {{ info.nombre | tojson }}, {{ info.modulos | tojson }})'>
-                            <i class="ti ti-edit"></i>
-                        </button>
-                        {% if ip != ip_actual and ip != "127.0.0.1" %}
+                    {% if ns.hay_eliminables %}
+                    <td class="text-end text-nowrap" onclick="event.stopPropagation()">
+                        {% if not es_protegida %}
                         <form method="post" action="/admin_ips/eliminar" class="d-inline" onsubmit="return confirm('¿Eliminar esta IP?')">
                             <input type="hidden" name="ip" value="{{ ip }}">
                             <button type="submit" class="btn btn-sm btn-outline-danger" title="Eliminar"><i class="ti ti-trash"></i></button>
                         </form>
                         {% endif %}
                     </td>
+                    {% endif %}
                 </tr>
                 {% endfor %}
             </tbody>
@@ -101,8 +119,25 @@
 
 {% block scripts %}
 <script>
+const tbodyIpsEl = document.getElementById("tbody-admin-ips");
+
+tbodyIpsEl?.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-ip]");
+    if (!tr) return;
+    tbodyIpsEl.querySelectorAll("tr.table-primary").forEach((r) => r.classList.remove("table-primary"));
+    tr.classList.add("table-primary");
+});
+
+tbodyIpsEl?.addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("tr[data-ip]");
+    if (!tr) return;
+    const modulos = JSON.parse(tr.dataset.modulos || "[]");
+    abrirModalIp(tr.dataset.ip, tr.dataset.nombre, modulos);
+});
+
 function abrirModalIp(ip = "", nombre = "", modulos = []) {
     document.getElementById("form-ip-addr").value = ip;
+    document.getElementById("form-ip-addr").readOnly = Boolean(ip);
     document.getElementById("form-ip-nombre").value = nombre;
     document.querySelectorAll(".chk-modulo-ip").forEach((chk) => {
         chk.checked = modulos.includes(chk.value);

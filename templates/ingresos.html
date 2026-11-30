@@ -30,15 +30,16 @@
     <div class="vet-toolbar-grupo">
         {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success",
             href="/ingresos/excel?desde=" ~ filtros.desde ~ "&hasta=" ~ filtros.hasta ~ "&sucursal=" ~ filtros.sucursal) }}
+        {{ ui.boton("Descargar ZIP", "ti-file-zip", "btn-outline-primary", id="btn-zip-ingresos", onclick="descargarZipIngresos()") }}
         {{ ui.boton("Ver registros", "ti-folders", "btn-outline-secondary", onclick="abrirArbolIngresos()") }}
 
         {% set items_mas = [
             {"texto": "Catálogo QVET", "icono": "ti-book", "href": "/ingresos/catalogo"},
             {"texto": "Reclasificar productos", "icono": "ti-tags", "href": "/ingresos/reclasificar"},
             {"texto": "Rechazados / Sin PDF (" ~ rechazados_count ~ ")", "icono": "ti-alert-triangle", "href": "/ingresos/rechazados"},
+            {"texto": "Detectar sucursales pendientes", "icono": "ti-building", "onclick": "enviarPost('/ingresos/reclasificar-sucursales')"},
             {"separador": True},
             {"texto": "Revisar histórico sin datos", "icono": "ti-refresh", "onclick": "enviarPost('/ingresos/revisar-todo')"},
-            {"texto": "Detectar sucursales pendientes", "icono": "ti-building", "onclick": "enviarPost('/ingresos/reclasificar-sucursales')"},
             {"texto": "Configurar Gmail", "icono": "ti-settings", "onclick": "VetUI.abrirModal('modal-config-gmail')"},
             {"separador": True},
             {"texto": "Resetear módulo Ingresos", "icono": "ti-trash", "clase": "text-danger", "onclick": "confirmarResetIngresos()"},
@@ -422,6 +423,15 @@ document.getElementById("form-config-gmail")?.addEventListener("submit", async (
         VetUI.toast(err.message, "error");
     }
 });
+
+function descargarZipIngresos() {
+    const desde = document.querySelector("input[name='desde']")?.value || "";
+    const suc = document.querySelector("select[name='sucursal']")?.value || "Baalak";
+    const d = desde ? new Date(desde + "T12:00:00") : new Date();
+    const anio = d.getFullYear();
+    const mes = d.getMonth() + 1;
+    window.location.href = `/ingresos/zip?anio=${anio}&mes=${mes}&sucursal=${encodeURIComponent(suc)}`;
+}
 
 </script>
 {% endblock %}

@@ -25,7 +25,6 @@
         <strong>Solicitud SAT pendiente:</strong> {{ solicitud_pendiente.fecha_inicio }} al {{ solicitud_pendiente.fecha_fin }}
         (Estado: {{ solicitud_pendiente.estado_solicitud or "en proceso" }})
     </span>
-    <button type="button" class="btn btn-sm btn-outline-warning" onclick="retomarSolicitudSat(this)">Retomar descarga</button>
 </div>
 {% endif %}
 
@@ -33,15 +32,19 @@
 <div class="vet-toolbar">
     <div class="vet-toolbar-grupo">
         {{ ui.boton("Descargar del SAT", "ti-cloud-download", "btn-outline-primary", onclick="VetUI.abrirModal('modal-sat')") }}
-        {{ ui.boton("Configurar e.firma", "ti-key", "btn-outline-secondary", onclick="VetUI.abrirModal('modal-efirma')") }}
+        {% if solicitud_pendiente %}
+        {{ ui.boton("Retomar solicitud SAT", "ti-refresh", "btn-outline-warning", id="btn-retomar-sat", onclick="retomarSolicitudSat(this)") }}
+        {% endif %}
     </div>
 
     <div class="vet-toolbar-grupo">
+        {{ ui.boton("Descargar ZIP", "ti-file-zip", "btn-outline-primary", id="btn-zip-ingresos", onclick="descargarZipEgresos()") }}
         {{ ui.boton("Ver registros", "ti-folders", "btn-outline-secondary", onclick="abrirArbolEgresos()") }}
 
         {% set items_mas = [
             {"texto": "Historial snapshots SAT", "icono": "ti-history", "href": "/egresos/historial"},
             {"separador": True},
+            {"texto": "Configurar e.firma", "icono": "ti-key", "onclick": "VetUI.abrirModal('modal-efirma')"},
             {"texto": "Resetear módulo Egresos", "icono": "ti-trash", "clase": "text-danger", "onclick": "confirmarResetEgresos()"},
         ] %}
         {{ ui.menu_mas(items_mas) }}
@@ -339,6 +342,15 @@ function monitorearJobSat(jobId) {
             clearInterval(timer);
         }
     }, 2500);
+}
+
+function descargarZipEgresos() {
+    const desde = document.querySelector("input[name='desde']")?.value || "";
+    const suc = document.querySelector("select[name='sucursal']")?.value || "Baalak";
+    const d = desde ? new Date(desde + "T12:00:00") : new Date();
+    const anio = d.getFullYear();
+    const mes = d.getMonth() + 1;
+    window.location.href = `/egresos/zip?anio=${anio}&mes=${mes}&sucursal=${encodeURIComponent(suc)}`;
 }
 </script>
 {% endblock %}

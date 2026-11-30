@@ -1,0 +1,226 @@
+
+Contexto Técnico — VetSuite Web
+
+
+1. Stack y Entorno
+
+• Backend: Python 3.14 + FastAPI + Uvicorn + SQLite3 (vetsuite.db en la raíz).
+• Frontend: Jinja2 + Tabler CSS/JS 1.4.0 + Tabler Icons 3.31.0 servidos 100% en local desde static/vendor/ (sin dependencia de CDNs externos).
+• Arranque: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+• Sucursales activas: Baalak (Central) y Prado (Animalia).
+
+2. Arquitectura y Módulos Compartidos (shared/)
+
+Toda la lógica transversal vive en shared/ para evitar duplicación:
+
+Archivo - Responsabilidad
+
+shared/rutas.py
+    Única fuente de verdad de rutas (BASE_DIR, DB_PATH, UPLOADS_DIR, CONFIG_DIR, INGRESOS_DIR, EGRESOS_DIR, EGRESOS_CONTABILIDAD_DIR, SAT_HISTORIAL_DIR, EFIRMA_DIR, CPC_DIR, etc.).
+shared/db.py
+    Conexión SQLite con WAL, busy_timeout=5000, row_factory=sqlite3.Row e inicialización completa del esquema.
+shared/json_store.py
+    Lectura y escritura atómica de archivos JSON (leer_json, guardar_json).
+shared/fechas.py
+    MESES_ES, MESES_CARPETA, normalizar_fecha_iso, fecha_larga, semana_actual, rango_semana_iso, dias_semana_iso.
+shared/texto.py
+    normalizar_texto, limpiar_nombre_archivo, clasificar_sucursal_por_texto.
+shared/whatsapp.py
+    limpiar_telefono, construir_url_wa, renderizar_plantilla.
+shared/arbol.py
+    construir_arbol(filas, extractor_ruta, extractor_metricas) que genera la estructura recursiva {n, total, hijos} consumida por VetUI.renderizarArbol.
+shared/excel_styles.py
+    Estilos openpyxl unificados (FORMATO_MONEDA, estilizar_encabezado, autoajustar_columnas).
+shared/archivos.py
+    resolver_path_seguro y resetear_directorio.
+shared/jobs.py
+    Gestor en memoria con lock y TTL de trabajos en segundo plano (descargas de Gmail y SAT).
+shared/templates_shared.py
+    Instancia única de Jinja2Templates con filtro moneda y helpers globales modulos_ip y es_admin_ip.
+
+
+3. Estándares de Interfaz (UI / UX)
+
+• Base y Componentes: Todas las vistas heredan de templates/base.html e importan templates/components/ui.html (ui.header, ui.boton, ui.menu_mas, ui.modal, ui.modal_arbol).
+• Estilos y JS Global: static/style.css y static/app.js exponen el objeto global VetUI (VetUI.api, VetUI.toast, VetUI.abrirModal, VetUI.cerrarModal, VetUI.renderizarArbol, VetUI.vincularBuscadorTabla, VetUI.fmtMonto, VetUI.escapeHtml).
+• Convenciones de diseño obligatorias:
+	1. Botones: Todos los botones del sistema usan estilo btn-outline-* (btn-sm), sin botones sólidos rellenos.
+	2. Ubicación fija en barras de herramientas (.vet-toolbar):
+        • Izquierda: Acción principal del módulo (Descargar de Gmail, Descargar del SAT, < Semana >, Nuevo convenio, Importar Excel QVET, Enviar WhatsApp).
+        • Derecha: Ver registros (btn-outline-secondary) -> Descargar ZIP / Exportar Excel (btn-outline-success) -> menú desplegable ⋯ Más (ui.menu_mas).
+    • 
+	3. Interacción por doble clic:
+		• Corte Semanal: 1 clic selecciona celda; doble clic abre modal de captura (data-* con delegación de eventos).
+		• Convenios: 1 clic selecciona fila; doble clic abre /convenios/{id}/editar (sin botones Editar/Imprimir en fila; columna Acciones solo visible si hay borradores eliminables).
+		• Cuentas por Cobrar: 1 clic selecciona fila; doble clic abre expediente y bitácora (sin botón Ver ni envío de WhatsApp directo).
+		• Permisos IP: 1 clic selecciona fila; doble clic edita permisos; la IP principal (127.0.0.1 o ip_actual) está protegida contra edición/eliminación.
+	4. Recordatorios: Un único botón superior Enviar WhatsApp envía la fila seleccionada o el siguiente registro pendiente visible.
+
+
+4. Módulos del Sistema (routers/ y core/)
+
+1. Ingresos (routers/ingresos.py, ingresos/): Descarga CFDI 4.0 desde Gmail IMAP en background, parser XML, almacenamiento ordenado en uploads/ingresos/, Excel mensual, ZIP mensual y configuración de Gmail en modal.
+2. Egresos (routers/egresos.py, egresos/): Descarga masiva SAT con e.firma en background (sat_wrapper.py), clasificación PUE/PPD, snapshot histórico (core/sat_historial.py), ZIP mensual y configuración e.firma dentro de ⋯ Más.
+3. Corte Semanal (routers/corte_semanal.py, core/corte_semanal/): Matriz diaria tipo Excel con expresiones matemáticas (1200+350), cálculo automático de efectivo cobrado y exportación a Excel oficial al cerrar semana.
+4. Servicios Externos (routers/servicios_externos.py, core/servicios_externos/): Control semanal de servicios externos, estados pagado/pendiente y cierre de semana.
+5. Convenios (routers/convenios.py, core/convenios/): Pagarés con conversión de monto a letra, plan de pagos en abonos, alertas de vencimiento e impresión directa silenciosa vía <iframe> oculto.
+6. Cuentas por Cobrar (routers/cuentas_por_cobrar.py, core/cuentas_por_cobrar/): Importación de cartera QVET, semáforo de antigüedad, cruce automático con convenios activos y bitácora de respuestas de recepción.
+7. Recordatorios (routers/recordatorios.py, core/recordatorios/): Importación de citas, vacunas y listas libres desde Excel, plantillas personalizables y generación de enlaces wa.me.
+8. Permisos IP (routers/admin_ips.py, core/permisos_ip.py): Middleware de control de acceso por dirección IP en red local.
+
+
+Estructura de carpetas y archivos (vetsuite_web/)
+
+vetsuite_web/
+├── core/                                # Lógica de negocio de módulos operativos
+│   ├── convenios/
+│   │   ├── helpers.py                   # Folios, búsqueda en ingresos, estado de pagos y seguridad
+│   │   └── numero_a_letras.py           # Conversión exacta de montos MXN a texto legal
+│   │
+│   ├── corte_semanal/
+│   │   ├── excel_corte.py               # Generador del Excel oficial al cerrar semana   
+│   │   └──  expr.py                      # Evaluación segura de sumas (1200+350) y totales diarios/semanales
+│   │
+│   ├── cuentas_por_cobrar/
+│   │   ├── bitacora.py                  # Seguimiento de llamadas, promesas y verificación QVET
+│   │   ├── calculos.py                  # Antigüedad en días, semáforo y normalización
+│   │   ├── config.py                    # Semáforo, clientes institucionales y plantillas CPC
+│   │   ├── cruce_convenios.py           # Cruce automático entre cartera CPC y convenios activos
+│   │   ├── parser_qvet.py               # Importador del reporte de deuda Excel de QVET
+│   │   └── whatsapp.py                  # Renderizado y validación de mensajes CPC
+│   │
+│   ├── recordatorios/
+│   │   ├── clientes_libres.py           # Cargar, guardar, borrar clientes
+│   │   ├── convenios_cache.py           # Cargar clientes con convenios
+│   │   ├── convenios_generator.py       # Generador de mensages para clientes con convenios
+│   │   ├── envio.py                     # Construcción de enlaces wa.me
+│   │   ├── historial.py                 # Control de envíos realizados y desmarcados
+│   │   ├── parser_excel.py              # Detección e importación de Citas, Vacunas y Libres
+│   │   ├── plantillas.py                # Listar, obtener y crear plantillas para mensajes libres
+│   │   ├── procesar_excel.py            # Procesa los excel cargados
+│   │   └── sucursales.py                # Manejo de clínica activa (Baalak / Animalia)
+│   │
+│   ├── servicios_externos/
+│   │   ├── config.py                    # Catálogo de conceptos y tipos de pago
+│   │   └── parser.py                    # Parcer de fechas y metodos de pago
+│   │
+│   ├── permisos_ip.py                   # Evaluación de permisos y middleware por IP
+│   ├── rutas_egresos.py                 # Rutas auxiliares de historial SAT
+│   ├── rutas_recordatorios.py           # Rutas de datos e historial de recordatorios
+│   └── sat_historial.py                 # Snapshots de descargas SAT para reprocesamiento
+│
+├── egresos/                             # Lógica de negocio de Egresos
+│   ├── config_egresos.py                # Configuración de egresos
+│   ├── excel_egresos.py                 # Generadores de Excel PUE y PPD      
+│   ├── manager.py                       # Gestión de carpetas XML/PDF por sucursal y método
+│   └── sat_wrapper.py                   # Integración con descarga masiva SAT (satcfdi)
+│
+├── ingresos/                            # Lógica de negocio de Ingresos
+│   ├── almacen.py                       # Organización de archivos y registros en BD
+│   ├── correo_facturas.py               # Cliente IMAP para descarga de adjuntos CFDI
+│   ├── correo_utils.py                  # Agrupador de facturas
+│   ├── excel_web.py                     # Generador de relación mensual de ingresos
+│   ├── lector_facturas.py               # Lector de XML CFDI 4.0
+│   └── zip_generador.py                 # Generador de zip
+│
+├── json/                                # Almacenamiento persistente en JSON (recordatorios / alertas)
+│   ├── catalogo_qvet.json               # Catalogo de productos y servicios
+│   ├── categorias_manuales.json         # ediciones y anexiones del catalogo de productos y servicios
+│   ├── convenios_alertas_vistas.json    # Alertas ocultadas temporalmente por día
+│   ├── convenios_config.json            # Datos de clínica, días de alerta y contraseña de desbloqueo
+│   ├── cuentas_por_cobrar_config.json   # Reglas de semáforo, institucionales y plantillas CPC
+│   ├── egresos_config.json              # Rutas de .cer/.key, RFC y contraseña de e.firma
+│   ├── gmail_config.json                # Credenciales IMAP y etiqueta de Gmail
+│   ├── ip_permisos.json                 # Control de acceso por IP y módulos permitidos
+│   ├── jobs_state.json                  # Seguimiento en vivo de descarga Gmail y SAT
+│   ├── proveedores_sucursal.json        # Mapeo RFC -> sucursal para egresos
+│   ├── recordatorios_config.json        # Sucursal activa y datos de clínicas
+│   └── servicios_externos.json          # Conceptos y tipos de pago
+│
+├── routers/                             # Endpoints HTTP (HTML y JSON API)
+│   ├── admin_ips.py                     # Administración de permisos por IP
+│   ├── config_gmail.py                  # Configuración de Gmail
+│   ├── convenios.py                     # Pagarés, abonos, estados, Excel e impresión
+│   ├── corte_semanal.py                 # Captura diaria tipo Excel y cierre semanal
+│   ├── cuentas_por_cobrar.py            # Cartera QVET, semáforo, cruce convenios y bitácora
+│   ├── egresos.py                       # Módulo Egresos (SAT, e.firma, ZIP, historial)
+│   ├── ingresos.py                      # Módulo Ingresos (Gmail, XML, ZIP, Excel, edición)
+│   ├── rechazados.py                    # Facturas rechazadas o duplicadas
+│   ├── recordatorios.py                 # Citas, vacunas, convenios, libres y plantillas WA
+│   ├── servicios_externos.py            # Registro y cierre semanal de servicios externos
+│   └── uploads.py                       # Visor seguro de PDFs y XMLs almacenados
+│
+├── sat/
+│   ├── conversion.py                    # Convierte los archivos de la e.firma del SAT (.cer y .key)
+│   ├── descarga.py                      # Engancha core.sat_historial para guardar todo lo que viene del SAT
+│   └── procesar_xml.py                  # Procesa los XML CFDI 4.0 descargados del SAT para Egresos
+│
+├── scripts/
+│   ├── limpiar_facturas.py              # borra de uploads/facturas/ cualquier archivo que no sea<folio>.xml o <folio>.pdf
+│   └── reparar_archivos.py              # Reparación de archivos de Ingresos
+│
+├── shared/                              # Núcleo compartido (cero duplicación)
+│   ├── arbol.py                         # Constructor genérico de árboles jerárquicos (Año/Mes/...)
+│   ├── archivos.py                      # Validación segura de rutas y limpieza de directorios
+│   ├── campos.py                        # Campos del formulario, reglas de auto-cálculo
+│   ├── db.py                            # Conexión SQLite, migraciones y esquema completo
+│   ├── excel_styles.py                  # Estilos openpyxl unificados
+│   ├── fechas.py                        # Calendario en español, semanas ISO y normalización de fechas
+│   ├── jobs_convenios.py                # Gestor de tareas asíncronas en segundo plano (Convenios)
+│   ├── jobs.py                          # Gestor de tareas asíncronas en segundo plano (Gmail / SAT)
+│   ├── json_store.py                    # Lectura y escritura atómica de JSON
+│   ├── rutas.py                         # Única fuente de verdad de todas las rutas del proyecto
+│   ├── semanas.py                       # Control unificado de semanas ISO 8601 (abierta/cerrada) en SQLite
+│   ├── templates_shared.py              # Instancia única de Jinja2Templates y filtros globales
+│   ├── texto.py                         # Normalización de texto y clasificación de sucursales
+│   ├── uploads_manager.py               # Gestor de archivos (carga/descarga)
+│   └── whatsapp.py                      # Limpieza de teléfonos, plantillas y URLs wa.me
+│
+├── static/                              # Recursos estáticos servidos localmente
+│   ├── style.css                        # Estilos unificados (toolbars, tablas, modales, badges)
+│   ├── app.js                           # Librería global VetUI (API, toasts, modales, árboles)
+│   ├── favicon.ico                      # Ícono de la aplicación
+│   └── vendor/                          # Tabler CSS/JS 1.4.0 y Tabler Icons 3.31.0 locales
+│       ├── tabler.min.css
+│       ├── tabler.min.js
+│       ├── tabler-icons.min.css
+│       └── fonts/tabler-icons.woff2
+│
+├── templates/                           # Vistas Jinja2 estandarizadas
+│   ├── components/
+│   │   └── ui.html                      # Macros reutilizables (header, boton, menu_mas, modal)
+│   ├── admin_ips.html
+│   ├── base.html                        # Layout principal con menú lateral
+│   ├── catalogo.html
+│   ├── convenios_form.html
+│   ├── convenios_print.html
+│   ├── convenios.html
+│   ├── corte_semanal.html
+│   ├── cuentas_por_cobrar.html
+│   ├── egresos_historial.html
+│   ├── egresos_rechazados.html
+│   ├── egresos.html
+│   ├── index.html                       # Pantalla de inicio
+│   ├── ingresos.html
+│   ├── rechazados_rescatar.html
+│   ├── rechazados.html
+│   ├── reclasificar.html
+│   ├── recordatorios.html
+│   └── servicios_externos.html
+│
+├── uploads/                             # Almacenamiento local de documentos (ignorado en Git)
+│   ├── convenios/
+│   ├── corte_semanal/                   # Aqui está la plantilla excel para corte semanal 
+│   ├── cpc/
+│   ├── egresos/                         # Aqui esta la efirma
+│   ├── ingresos/
+│   └── recordatorios/
+│
+├── venv/
+│
+├── .gitignore
+├── Contexto_V1.md                       # Documentación técnica y estándares de diseño
+├── main.py                              # Punto de entrada FastAPI, middleware de IP y registro de routers
+├── README.md
+├── requirements.txt
+└── vetsuite.db                          # Base de datos SQLite principal (WAL)

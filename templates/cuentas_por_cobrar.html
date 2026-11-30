@@ -9,32 +9,27 @@
     {"texto": "Saldo pendiente: $0.00", "clase": "bg-danger", "id": "badge-cpc-saldo"},
 ] %}
 
-{{ ui.header("Cuentas por Cobrar", "Cartera QVET, semáforo de antigüedad, bitácora de gestión y WhatsApp", badges) }}
+{{ ui.header("Cuentas por Cobrar", "Seguimiento de cartera QVET, semáforo de antigüedad y bitácora de recepción", badges) }}
 
-{# Toolbar estandarizado #}
 <div class="vet-toolbar">
     <div class="vet-toolbar-grupo">
-        {{ ui.boton("Importar Excel QVET", "ti-upload", "btn-outline-primary", id="btn-importar-cpc", onclick="VetUI.abrirModal('modal-importar-cpc')") }}
-        <select id="select-plantilla-wa" class="form-select form-select-sm" style="width: 210px;" onchange="cambiarPlantillaWa(this.value)" title="Plantilla activa de WhatsApp">
-            <option value="">Cargando plantillas...</option>
-        </select>
+        {{ ui.boton("Importar lista", "ti-upload", "btn-outline-primary", id="btn-importar-cpc", onclick="VetUI.abrirModal('modal-importar-cpc')") }}
     </div>
 
     <div class="vet-toolbar-grupo">
-        <select id="select-rol-cpc" class="form-select form-select-sm" style="width: 135px;" onchange="cambiarRolCpc(this.value)">
+        <select id="select-rol-cpc" class="form-select form-select-sm" style="width: 145px;" onchange="cambiarRolCpc(this.value)">
             <option value="admin">Vista: Admin</option>
             <option value="recepcion">Vista: Recepción</option>
         </select>
 
         {% set items_mas = [
             {"texto": "Reverificar convenios", "icono": "ti-arrows-exchange", "onclick": "reverificarConveniosCpc()"},
-            {"texto": "Limpiar registros basura", "icono": "ti-trash", "onclick": "limpiarBasuraCpc()"},
+            {"texto": "Limpiar registros basura", "icono": "ti-broom", "onclick": "limpiarBasuraCpc()"},
         ] %}
         {{ ui.menu_mas(items_mas) }}
     </div>
 </div>
 
-{# Filtros unificados #}
 <div class="vet-filtros">
     <div class="vet-filtro-item">
         <label>Semáforo</label>
@@ -57,7 +52,7 @@
     </div>
     <div class="vet-filtro-item">
         <label>Búsqueda rápida</label>
-        <input type="text" id="buscador-cpc" placeholder="Cliente, ID QVET, teléfono..." class="form-control form-control-sm" style="width: 220px;" oninput="filtrarTablaCpc()">
+        <input type="text" id="buscador-cpc" placeholder="Cliente, ID QVET, teléfono..." class="form-control form-control-sm" style="width: 230px;" oninput="filtrarTablaCpc()">
     </div>
     <div class="vet-toolbar-grupo pb-1">
         <label class="form-check form-check-inline mb-0 small">
@@ -71,7 +66,6 @@
     </div>
 </div>
 
-{# Tabla principal #}
 <div class="card tabla-full">
     <div class="vet-tabla-wrap">
         <table class="table table-hover vet-tabla">
@@ -86,7 +80,6 @@
                     <th class="text-end">Saldo</th>
                     <th>Estado</th>
                     <th>Últ. contacto</th>
-                    <th class="text-end">Acciones</th>
                 </tr>
             </thead>
             <tbody id="tbody-cpc"></tbody>
@@ -96,14 +89,13 @@
                     <td class="monto" id="tfoot-cpc-total">$0.00</td>
                     <td class="monto text-success" id="tfoot-cpc-cobrado">$0.00</td>
                     <td class="monto text-danger" id="tfoot-cpc-saldo">$0.00</td>
-                    <td colspan="3"></td>
+                    <td colspan="2"></td>
                 </tr>
             </tfoot>
         </table>
     </div>
 </div>
 
-{# Modal: Importar Excel QVET #}
 {% call ui.modal("modal-importar-cpc", "Importar reporte de deuda QVET (.xlsx)", "sm") %}
     <form id="form-importar-cpc" enctype="multipart/form-data" class="row g-2">
         <div class="col-12">
@@ -111,13 +103,12 @@
             <input type="file" name="archivo" accept=".xlsx" required class="form-control form-control-sm">
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 mt-3">
-            <button type="submit" class="btn btn-sm btn-primary" id="btn-submit-importar">Importar</button>
+            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-submit-importar">Importar</button>
         </div>
     </form>
 {% endcall %}
 
-{# Modal: Detalle, Albaranes y Bitácora del Cliente #}
-{% call ui.modal("modal-detalle-cpc", "Detalle de cuenta por cobrar", "xl") %}
+{% call ui.modal("modal-detalle-cpc", "Expediente y seguimiento de cuenta", "xl") %}
     <div id="detalle-cpc-contenido">Cargando...</div>
 {% endcall %}
 {% endblock %}
@@ -127,33 +118,6 @@
 let cpcFilas = [];
 let cpcRol = "admin";
 let cpcClienteActual = null;
-
-async function initCpc() {
-    await cargarPlantillasWa();
-    await cargarCpc();
-}
-
-async function cargarPlantillasWa() {
-    try {
-        const res = await VetUI.api("/cuentas_por_cobrar/plantillas");
-        const sel = document.getElementById("select-plantilla-wa");
-        sel.innerHTML = (res.plantillas || []).map((p) =>
-            `<option value="${VetUI.escapeHtml(p.clave)}" ${p.clave === res.activa ? "selected" : ""}>WA: ${VetUI.escapeHtml(p.clave)}</option>`
-        ).join("");
-    } catch (_) {}
-}
-
-async function cambiarPlantillaWa(clave) {
-    if (!clave) return;
-    try {
-        await VetUI.api("/cuentas_por_cobrar/plantilla-activa", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ plantilla: clave }),
-        });
-        VetUI.toast("Plantilla WhatsApp actualizada", "ok", 1800);
-    } catch (err) { VetUI.toast(err.message, "error"); }
-}
 
 function cambiarRolCpc(rol) {
     cpcRol = rol;
@@ -192,14 +156,13 @@ function filtrarTablaCpc() {
     );
 
     if (!lista.length) {
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">Sin clientes que coincidan con los filtros.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">Sin clientes que coincidan con los filtros.</td></tr>';
         return;
     }
 
     tbody.innerHTML = lista.map((c) => {
         const atenuada = c.es_institucional || c.es_convenio || c.estado === "pagado" ? "opacity-75" : "";
-        const puedeWa = !c.es_institucional && !c.es_convenio && Boolean((c.telefono || "").trim());
-        return `<tr class="${atenuada}">
+        return `<tr class="${atenuada}" data-id="${c.id}" style="cursor: pointer;">
             <td>
                 <div class="fw-semibold">${VetUI.escapeHtml(c.nombre)}</div>
                 <div class="text-muted small">ID QVET: ${VetUI.escapeHtml(c.idcliente_qvet)} ${c.convenio_folio ? `· <strong>${VetUI.escapeHtml(c.convenio_folio)}</strong>` : ""}</div>
@@ -215,29 +178,24 @@ function filtrarTablaCpc() {
             <td class="monto fw-semibold text-danger">${VetUI.fmtMonto(c.saldo)}</td>
             <td><span class="chip-estado chip-${c.estado}">${VetUI.escapeHtml(c.estado.replace("_", " "))}</span></td>
             <td class="text-nowrap small text-muted">${c.ultimo_contacto || "—"}</td>
-            <td class="text-end text-nowrap">
-                ${puedeWa ? `<button class="btn btn-sm btn-outline-success" title="Enviar WhatsApp" onclick="enviarWaCpc(${c.id}, this)"><i class="ti ti-brand-whatsapp"></i></button>` : ""}
-                <button class="btn btn-sm btn-outline-primary" title="Ver detalle y bitácora" onclick="abrirDetalleCpc(${c.id})"><i class="ti ti-eye"></i></button>
-            </td>
         </tr>`;
     }).join("");
 }
 
-async function enviarWaCpc(cid, btn) {
-    try {
-        const plantilla = document.getElementById("select-plantilla-wa").value;
-        const res = await VetUI.api(`/cuentas_por_cobrar/${cid}/whatsapp?plantilla=${encodeURIComponent(plantilla)}`, {}, btn);
-        if (!res) return;
-        window.open(res.url, "_blank");
-        await VetUI.api(`/cuentas_por_cobrar/${cid}/whatsapp-enviado`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ plantilla: res.plantilla, usuario: cpcRol }),
-        });
-        VetUI.toast("WhatsApp abierto y registrado en bitácora", "ok");
-        cargarCpc();
-    } catch (err) { VetUI.toast(err.message, "error", 4500); }
-}
+const tbodyCpcEl = document.getElementById("tbody-cpc");
+
+tbodyCpcEl.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr) return;
+    tbodyCpcEl.querySelectorAll("tr.table-primary").forEach((r) => r.classList.remove("table-primary"));
+    tr.classList.add("table-primary");
+});
+
+tbodyCpcEl.addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr) return;
+    abrirDetalleCpc(parseInt(tr.dataset.id, 10));
+});
 
 async function abrirDetalleCpc(cid) {
     cpcClienteActual = cid;
@@ -272,7 +230,7 @@ async function abrirDetalleCpc(cid) {
                 <div class="card card-body p-3">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <span class="fw-bold small">Datos y Estado</span>
-                        ${data.verificado_en_qvet ? '<span class="badge bg-success">Verificado en QVET</span>' : `<button class="btn btn-sm btn-warning" onclick="verificarQvetCpc(${c.id})">Marcar verificado QVET</button>`}
+                        ${data.verificado_en_qvet ? '<span class="badge bg-success">Verificado en QVET</span>' : `<button class="btn btn-sm btn-outline-warning" onclick="verificarQvetCpc(${c.id})">Marcar verificado QVET</button>`}
                     </div>
                     <div class="row g-2">
                         <div class="col-6">
@@ -291,13 +249,13 @@ async function abrirDetalleCpc(cid) {
                         </div>
                         <div class="col-12 d-flex justify-content-between mt-2">
                             ${cpcRol === "admin" ? `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleInstitucionalCpc(${c.id}, ${c.es_institucional ? 0 : 1})">${c.es_institucional ? "Quitar institucional" : "Marcar institucional"}</button>` : "<span></span>"}
-                            <button type="button" class="btn btn-sm btn-primary" onclick="guardarEstadoCpc(${c.id})">Guardar cambios</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" onclick="guardarEstadoCpc(${c.id})">Guardar cambios</button>
                         </div>
                     </div>
                 </div>
 
                 <div class="card card-body p-3 mt-2">
-                    <div class="fw-bold small mb-2">Registrar en bitácora</div>
+                    <div class="fw-bold small mb-2">Registrar respuesta en bitácora</div>
                     <form onsubmit="guardarBitacoraCpc(event, ${c.id})" class="row g-2">
                         <div class="col-6">
                             <select name="tipo_contacto" class="form-select form-select-sm">
@@ -319,8 +277,8 @@ async function abrirDetalleCpc(cid) {
                         </div>
                         <div class="col-6"><input type="date" name="promesa_fecha" class="form-control form-control-sm" title="Fecha promesa"></div>
                         <div class="col-6"><input type="number" step="0.01" name="promesa_monto" placeholder="Monto promesa" class="form-control form-control-sm"></div>
-                        <div class="col-12"><input type="text" name="observaciones" placeholder="Observaciones..." class="form-control form-control-sm"></div>
-                        <div class="col-12 text-end"><button type="submit" class="btn btn-sm btn-success">Agregar entrada</button></div>
+                        <div class="col-12"><input type="text" name="observaciones" placeholder="Respuesta o detalle de recepción..." class="form-control form-control-sm"></div>
+                        <div class="col-12 text-end"><button type="submit" class="btn btn-sm btn-outline-success">Agregar entrada</button></div>
                     </form>
                 </div>
             </div>
@@ -412,6 +370,6 @@ async function limpiarBasuraCpc() {
     cargarCpc();
 }
 
-initCpc();
+cargarCpc();
 </script>
 {% endblock %}

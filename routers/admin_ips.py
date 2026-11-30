@@ -25,9 +25,15 @@ def vista_admin_ips(request: Request):
 
 
 @router.post("/guardar")
-def guardar_ip(ip: str = Form(...), nombre: str = Form(""), modulos: list[str] = Form([])):
+def guardar_ip(
+    request: Request,
+    ip: str = Form(...),
+    nombre: str = Form(""),
+    modulos: list[str] = Form([]),
+):
     ip_limpia = ip.strip()
-    if ip_limpia:
+    ip_actual = request.client.host if request.client else ""
+    if ip_limpia and ip_limpia not in ("127.0.0.1", ip_actual):
         cfg = permisos_ip.cargar()
         cfg["ips"][ip_limpia] = {
             "nombre": nombre.strip(),
@@ -38,10 +44,11 @@ def guardar_ip(ip: str = Form(...), nombre: str = Form(""), modulos: list[str] =
 
 
 @router.post("/eliminar")
-def eliminar_ip(ip: str = Form(...)):
+def eliminar_ip(request: Request, ip: str = Form(...)):
     ip_limpia = ip.strip()
+    ip_actual = request.client.host if request.client else ""
     cfg = permisos_ip.cargar()
-    if ip_limpia in cfg["ips"] and ip_limpia != "127.0.0.1":
+    if ip_limpia in cfg["ips"] and ip_limpia not in ("127.0.0.1", ip_actual):
         del cfg["ips"][ip_limpia]
         permisos_ip.guardar(cfg)
     return RedirectResponse("/admin_ips", status_code=303)

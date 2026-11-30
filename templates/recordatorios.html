@@ -22,7 +22,7 @@
                 {% endfor %}
             </select>
         </form>
-        {{ ui.boton("Importar Excel", "ti-upload", "btn-outline-primary", onclick="VetUI.abrirModal('modal-importar-rec')") }}
+        {{ ui.boton("Importar lista", "ti-upload", "btn-outline-primary", onclick="VetUI.abrirModal('modal-importar-rec')") }}
         {{ ui.boton("Enviar WhatsApp", "ti-brand-whatsapp", "btn-outline-success", id="btn-enviar-unico", onclick="enviarSeleccionadoRec(this)") }}
     </div>
 
@@ -193,7 +193,7 @@
             <div class="form-text small">Detecta automáticamente si es Citas, Vacunas o Clientes Libres.</div>
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 mt-3">
-            <button type="submit" class="btn btn-sm btn-primary">Importar</button>
+            <button type="submit" class="btn btn-sm btn-outline-primary">Importar</button>
         </div>
     </form>
 {% endcall %}
