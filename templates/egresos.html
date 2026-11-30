@@ -1,796 +1,344 @@
 {% extends "base.html" %}
-{% block title %}Egresos{% endblock %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Egresos — VetSuite Web{% endblock %}
+
 {% block content %}
-<!-- Header -->
-<div class="page-header mb-3">
-    <div class="row align-items-center">
-        <div class="col">
-            <h2 class="page-title">
-                Egresos
-                {% if resumen %}
-                    <span class="text-secondary fw-normal" style="font-size: .85rem; margin-left: .75rem;">
-                        {{ resumen }}.
-                    </span>
-                {% endif %}
-            </h2>
-        </div>
+{% set badges = [
+    {"texto": "PUE (" ~ n_pue ~ "): " ~ (total_pue | moneda), "clase": "bg-success"},
+    {"texto": "PPD (" ~ n_ppd ~ "): " ~ (total_ppd | moneda), "clase": "bg-primary"},
+    {"texto": "Total: " ~ (total | moneda), "clase": "bg-dark"},
+] %}
+
+{{ ui.header("Egresos", "Descarga masiva del SAT, control PUE/PPD y clasificación por sucursal", badges) }}
+
+{% if resumen %}
+<div class="alert alert-info py-2 px-3 small d-flex justify-content-between align-items-center mb-2">
+    <span>{{ resumen }}</span>
+    <a href="/egresos" class="btn-close"></a>
+</div>
+{% endif %}
+
+{% if solicitud_pendiente %}
+<div class="alert alert-warning py-2 px-3 small d-flex justify-content-between align-items-center mb-2">
+    <span>
+        <strong>Solicitud SAT pendiente:</strong> {{ solicitud_pendiente.fecha_inicio }} al {{ solicitud_pendiente.fecha_fin }}
+        (Estado: {{ solicitud_pendiente.estado_solicitud or "en proceso" }})
+    </span>
+    <button type="button" class="btn btn-sm btn-outline-warning" onclick="retomarSolicitudSat(this)">Retomar descarga</button>
+</div>
+{% endif %}
+
+{# Toolbar estandarizado #}
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Descargar del SAT", "ti-cloud-download", "btn-outline-primary", onclick="VetUI.abrirModal('modal-sat')") }}
+        {{ ui.boton("Configurar e.firma", "ti-key", "btn-outline-secondary", onclick="VetUI.abrirModal('modal-efirma')") }}
+    </div>
+
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Ver registros", "ti-folders", "btn-outline-secondary", onclick="abrirArbolEgresos()") }}
+
+        {% set items_mas = [
+            {"texto": "Historial snapshots SAT", "icono": "ti-history", "href": "/egresos/historial"},
+            {"separador": True},
+            {"texto": "Resetear módulo Egresos", "icono": "ti-trash", "clase": "text-danger", "onclick": "confirmarResetEgresos()"},
+        ] %}
+        {{ ui.menu_mas(items_mas) }}
     </div>
 </div>
 
-<!-- Barra de herramientas -->
-<div class="card mb-3">
-    <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
-        <div class="btn-list">
-            {% if job_activo %}
-            <button type="button" class="btn btn-warning btn-sm" onclick="abrirModalDescarga()">
-                <i class="ti ti-clock me-1" style="font-size: 1.15rem;"></i> Descarga en proceso...
-            </button>
-            {% elif solicitud_pendiente %}
-            <button type="button" class="btn btn-info btn-sm" onclick="abrirModalDescarga()">
-                <i class="ti ti-refresh me-1" style="font-size: 1.15rem;"></i> Retomar solicitud
-            </button>
-            {% else %}
-            <button type="button" class="btn btn-outline-primary btn-sm" onclick="abrirModalDescarga()" {% if not configurado %}disabled title="Configura e.firma primero"{% endif %}>
-                <i class="ti ti-cloud-download me-1" style="font-size: 1.15rem;"></i> Descargar del SAT
-            </button>
-            {% endif %}
-            <button
-                type="button" class="btn btn-outline-secondary btn-sm"
-                onclick="abrirModalReportes()">
-                <i class="ti ti-list me-1" style="font-size: 1.15rem;"></i> Ver registros
-            </button>
-            <span class="vr mx-2"></span>
-            <button type="button" class="btn btn-outline-primary btn-sm" onclick="document.getElementById('modal-zip').showModal()">
-                <i class="ti ti-file-type-zip me-1" style="font-size: 1.15rem;"></i> ZIP mensual
-            </button>
-        </div>
-
-        {# Menú "⋯ Más" #}
-        <div class="ms-auto btn-list">
-            <div class="dropdown">
-                <button
-                    class="btn btn-outline-secondary dropdown-toggle btn-sm"
-                    data-bs-toggle="dropdown">
-                    ⋯ Más
-                </button>
-                <div class="dropdown-menu dropdown-menu-end">
-                    <a class="dropdown-item" href="/egresos/historial">
-                        <i class="ti ti-history me-1" style="font-size: 1.15rem;"></i> Historial del SAT
-                    </a>
-                    <a class="dropdown-item d-flex justify-content-between" href="/egresos/rechazados">
-                        <i class="ti ti-x me-1" style="font-size: 1.15rem;"></i> Rechazados
-                    </a>
-                    <div class="dropdown-divider"></div>
-                    <form method="post" action="/egresos/reset" onsubmit="return confirmarReset(event)">
-                        <button
-                            type="submit"
-                            class="dropdown-item text-danger">
-                            <i class="ti ti-trash me-1" style="font-size: 1.15rem;"></i> Reset Egresos
-                        </button>
-                    </form>
-                </div>
-            </div>
-        </div>
+{# Filtros unificados #}
+<form method="get" action="/egresos" class="vet-filtros">
+    <div class="vet-filtro-item">
+        <label>Desde</label>
+        <input type="date" name="desde" value="{{ filtros.desde }}" class="form-control form-control-sm">
     </div>
-</div>
-
-<!-- Filtros -->
-<div class="card mb-3">
-    <div class="card-body py-2">
-        <form method="get" action="/egresos" class="row g-2 align-items-end">
-            <div class="col-md-2">
-                <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Desde</label>
-                <input type="date" class="form-control form-control-sm" name="desde" value="{{ filtros.desde }}" onchange="this.form.submit()">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Hasta</label>
-                <input type="date" class="form-control form-control-sm" name="hasta" value="{{ filtros.hasta }}" onchange="this.form.submit()">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Sucursal</label>
-                <select class="form-select form-select-sm" name="sucursal" onchange="this.form.submit()">
-                    <option value="">Todas</option>
-                    {% for s in sucursales %}
-                    <option value="{{ s }}" {% if s == filtros.sucursal %}selected{% endif %}>{{ s }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Método</label>
-                <select class="form-select form-select-sm" name="metodo" onchange="this.form.submit()">
-                    <option value="">Todos</option>
-                    <option value="PUE" {% if filtros.metodo == 'PUE' %}selected{% endif %}>PUE</option>
-                    <option value="PPD" {% if filtros.metodo == 'PPD' %}selected{% endif %}>PPD</option>
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Forma</label>
-                <select class="form-select form-select-sm" name="forma" onchange="this.form.submit()">
-                    <option value="">Todas</option>
-                    <option value="Efectivo" {% if filtros.forma == 'Efectivo' %}selected{% endif %}>Efectivo</option>
-                    <option value="TC" {% if filtros.forma == 'TC' %}selected{% endif %}>TC</option>
-                    <option value="TD" {% if filtros.forma == 'TD' %}selected{% endif %}>TD</option>
-                    <option value="Transferencia" {% if filtros.forma == 'Transferencia' %}selected{% endif %}>Transferencia</option>
-                </select>
-            </div>
-            <div class="col-auto ms-auto">
-                <a href="/egresos" class="btn btn-outline-secondary btn-sm">Limpiar</a>
-            </div>
-        </form>
+    <div class="vet-filtro-item">
+        <label>Hasta</label>
+        <input type="date" name="hasta" value="{{ filtros.hasta }}" class="form-control form-control-sm">
     </div>
-</div>
+    <div class="vet-filtro-item">
+        <label>Sucursal</label>
+        <select name="sucursal" class="form-select form-select-sm">
+            <option value="">Todas</option>
+            {% for s in sucursales %}
+            <option value="{{ s }}" {% if filtros.sucursal == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="vet-filtro-item">
+        <label>Método</label>
+        <select name="metodo" class="form-select form-select-sm">
+            <option value="">Todos</option>
+            <option value="PUE" {% if filtros.metodo == 'PUE' %}selected{% endif %}>PUE</option>
+            <option value="PPD" {% if filtros.metodo == 'PPD' %}selected{% endif %}>PPD</option>
+        </select>
+    </div>
+    <div class="vet-filtro-item">
+        <label>Forma</label>
+        <select name="forma" class="form-select form-select-sm">
+            <option value="">Todas</option>
+            {% for f in ["Efectivo", "Transferencia", "TC", "TD", "PPD"] %}
+            <option value="{{ f }}" {% if filtros.forma == f %}selected{% endif %}>{{ f }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="vet-filtro-item">
+        <label>Búsqueda rápida</label>
+        <input type="text" id="buscador-egresos" placeholder="Proveedor, RFC, folio..." class="form-control form-control-sm" style="width: 200px;">
+    </div>
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Filtrar", "ti-filter", "btn-outline-primary", tipo="submit") }}
+        {% if filtros.desde or filtros.hasta or filtros.sucursal or filtros.metodo or filtros.forma %}
+        {{ ui.boton("Limpiar", "ti-x", "btn-outline-secondary", href="/egresos") }}
+        {% endif %}
+    </div>
+</form>
 
-<!-- Tabla -->
-<div class="card">
-    <div class="tabla-scroll">
-        <table class="table table-vcenter table-sm table-hover card-table table-striped">
+{# Tabla principal #}
+<div class="card tabla-full">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
             <thead>
                 <tr>
                     <th>Fecha</th>
                     <th>Folio</th>
-                    <th>UUID</th>
                     <th>Proveedor</th>
                     <th>RFC</th>
-                    <th class="text-end">Total</th>
-                    <th>Sucursal</th>
                     <th>Método</th>
                     <th>Forma</th>
-                    <th class="text-end">Acciones</th>
+                    <th>Sucursal</th>
+                    <th>Observación</th>
+                    <th class="text-end">Total</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="tbody-egresos">
                 {% for r in rows %}
-                <tr>
-                    <td>{{ r.fecha }}</td>
-                    <td>{{ r.folio }}</td>
-                    <td class="text-truncate" style="max-width: 130px;"><small class="text-muted">{{ r.uuid[:13] }}...</small></td>
-                    <td class="text-truncate" style="max-width: 200px;">{{ r.proveedor }}</td>
-                    <td>{{ r.rfc }}</td>
-                    <td class="text-end font-monospace">${{ "%.2f"|format(r.total) }}</td>
+                <tr data-busqueda="{{ r.fecha }} {{ r.folio }} {{ r.proveedor }} {{ r.rfc }} {{ r.metodo_pago }} {{ r.forma_pago }} {{ r.sucursal }} {{ r.notas }}">
+                    <td class="text-nowrap">{{ r.fecha }}</td>
+                    <td class="fw-semibold">{{ (r.serie ~ '-' if r.serie else '') ~ (r.folio or '—') }}</td>
+                    <td>{{ r.proveedor or "—" }}</td>
+                    <td class="text-muted small">{{ r.rfc or "" }}</td>
                     <td>
-                        {% if r.sucursal == 'Animalia' %}
-                            <span class="badge bg-purple text-white">Animalia</span>
-                        {% else %}
-                            {{ r.sucursal }}
-                        {% endif %}
+                        <span class="badge {{ 'bg-primary' if r.metodo_pago == 'PPD' else 'bg-success' }}">
+                            {{ r.metodo_pago or "PUE" }}
+                        </span>
                     </td>
-                    <td>{{ r.metodo_pago }}</td>
-                    <td>{{ r.forma_pago }}</td>
-                    <td class="text-end">
-                        {% if r.sucursal == 'Animalia' %}
-                        <button type="button" class="btn btn-sm btn-outline-primary"
-                                onclick="cambiarSucursal('{{ r.uuid }}', 'Baalak')"
-                                title="Regresar a Baalak">
-                            🏢 → Baalak
-                        </button>
-                        {% else %}
-                        <button type="button" class="btn btn-sm btn-outline-secondary"
-                                onclick="cambiarSucursal('{{ r.uuid }}', 'Animalia')"
-                                title="Marcar como Animalia">
-                            🏢 Animalia
-                        </button>
-                        {% endif %}
+                    <td class="small">{{ r.forma_pago or "" }}</td>
+                    <td>
+                        <select class="form-select form-select-sm" style="width: 115px;" onchange="cambiarSucursalEgreso('{{ r.uuid }}', this)">
+                            <option value="Baalak" {% if r.sucursal == 'Baalak' %}selected{% endif %}>Baalak</option>
+                            <option value="Animalia" {% if r.sucursal == 'Animalia' %}selected{% endif %}>Animalia</option>
+                        </select>
                     </td>
+                    <td class="small text-muted">{{ r.notas or "" }}</td>
+                    <td class="monto fw-semibold">{{ r.total | moneda }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center text-muted py-4">No hay egresos registrados con los filtros actuales.</td>
                 </tr>
                 {% endfor %}
             </tbody>
             <tfoot>
                 <tr>
-                    <td colspan="4" class="fw-bold">TOTAL</td>
-                    <td class="text-end font-monospace fw-bold">${{ "%.2f"|format(total) }}</td>
-                    <td colspan="5">
-                        <small>
-                            PUE: {{ n_pue }} ({{ "%.2f"|format(total_pue) }}) |
-                            PPD: {{ n_ppd }} ({{ "%.2f"|format(total_ppd) }})
-                        </small>
-                    </td>
+                    <td colspan="8" class="text-end">TOTAL ({{ rows|length }} facturas):</td>
+                    <td class="monto">{{ total | moneda }}</td>
                 </tr>
             </tfoot>
         </table>
     </div>
 </div>
 
-<!-- ============================================================
-     MODAL: Descarga del SAT (incluye config e.firma adentro)
-     ============================================================ -->
-<dialog id="modal-descarga-sat" {% if job_activo %}data-job-id="{{ job_activo.id }}"{% endif %}>
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-cloud-download me-1" style="font-size: 1.15rem;"></i> Descargar facturas del SAT</h5>
-            <button type="button" class="btn-close btn-sm" onclick="cerrarModalDescarga()"></button>
-        </div>
-        <div class="modal-body">
-            <!-- Bloque de configuración (igual que Gmail en Ingresos) -->
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <span class="text-muted small">
-                    Configuración de la e.firma:
-                    {% if configurado %}
-                        <span class="text-success">✓ Lista</span>
-                    {% else %}
-                        <span class="text-warning">⚠ Pendiente</span>
-                    {% endif %}
-                </span>
-                <button type="button" class="btn btn-sm btn-outline-secondary"
-                        onclick="document.getElementById('modal-descarga-sat').close(); document.getElementById('modal-config-efirma').showModal();">
-                    <i class="ti ti-settings me-1" style="font-size: 1.15rem;"></i> Editar credenciales
-                </button>
-            </div>
-            <hr class="my-3">
-
-            {% if solicitud_pendiente and not job_activo %}
-            <div class="alert alert-info mb-3">
-                Hay una solicitud pendiente. Puedes retomarla o iniciar una nueva.
-            </div>
-            {% endif %}
-
-            <div id="form-solicitud">
-                <div class="row g-2 mb-3">
-                    <div class="col-6">
-                        <label class="form-label">Desde</label>
-                        <input type="date" name="fecha_inicio" class="form-control" required>
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label">Hasta</label>
-                        <input type="date" name="fecha_fin" class="form-control" required>
-                    </div>
-                </div>
-                <p class="text-muted small mb-0">
-                    El SAT puede tardar entre 5 y 30 minutos en procesar la solicitud.
-                    Puedes cerrar la pestaña y volver después.
-                </p>
-            </div>
-
-            <div id="progreso-sat" style="display:none;">
-                <div class="progress mb-2">
-                    <div id="barra-fill-sat" class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%"></div>
-                </div>
-                <p id="progreso-texto-sat" class="text-muted small"></p>
-                <pre id="progreso-log-sat" class="log-box"></pre>
-            </div>
-        </div>
-        <div class="modal-footer" id="footer-modal-sat">
-            {% if solicitud_pendiente and not job_activo %}
-            <button type="button" class="btn btn-info btn-sm" onclick="retomarSolicitud()"><i class="ti ti-reload me-1" style="font-size: 1.15rem;"></i> Retomar solicitud</button>
-            {% endif %}
-            <button type="button" id="btn-iniciar-sat" class="btn btn-outline-primary btn-sm" onclick="iniciarDescargaSAT()"
-                    {% if not configurado %}disabled title="Configura e.firma primero"{% endif %}>
-                Iniciar descarga
-            </button>
-        </div>
+{# Modal: Descargar del SAT #}
+{% call ui.modal("modal-sat", "Descarga masiva de CFDIs del SAT", "md") %}
+    {% if not configurado %}
+    <div class="alert alert-warning small">
+        Falta configurar tu e.firma (.cer, .key y contraseña).
     </div>
-</dialog>
+    {% endif %}
+    <form id="form-sat" class="row g-2">
+        <div class="col-6">
+            <label class="form-label small fw-bold">Fecha inicio *</label>
+            <input type="date" name="fecha_inicio" required class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Fecha fin *</label>
+            <input type="date" name="fecha_fin" required class="form-control form-control-sm">
+        </div>
+        <div class="col-12 d-none" id="sat-progreso-wrap">
+            <div class="progress mb-2" style="height: 8px;">
+                <div id="sat-barra" class="progress-bar bg-primary" style="width: 0%"></div>
+            </div>
+            <pre id="sat-log" class="log-box"></pre>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-sm btn-outline-danger d-none" id="btn-cancelar-sat" onclick="cancelarJobSat()">Cancelar solicitud</button>
+            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-iniciar-sat" {% if not configurado %}disabled{% endif %}>Solicitar al SAT</button>
+        </div>
+    </form>
+{% endcall %}
 
-<!-- ============================================================
-     MODAL: Configurar e.firma
-     ============================================================ -->
-<dialog id="modal-config-efirma">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-settings me-1" style="font-size: 1.15rem;"></i> Configuración de e.firma (SAT)</h5>
-            <button type="button" class="btn-close btn-sm" onclick="document.getElementById('modal-config-efirma').close(); document.getElementById('modal-descarga-sat').showModal();"></button>
+{# Modal: Configurar e.firma #}
+{% call ui.modal("modal-efirma", "Configuración de e.firma (FIEL)", "md") %}
+    <form id="form-efirma" enctype="multipart/form-data" class="row g-2">
+        <div class="col-6">
+            <label class="form-label small fw-bold">RFC Receptor *</label>
+            <input type="text" name="rfc_receptor" required value="{{ cfg.rfc_receptor or '' }}" class="form-control form-control-sm text-uppercase">
         </div>
-        <form id="form-config-efirma" enctype="multipart/form-data">
-            <div class="modal-body">
-                <div class="mb-3">
-                    <label class="form-label">RFC del receptor</label>
-                    <input type="text" name="rfc_receptor" class="form-control" required
-                           value="{{ cfg.rfc_receptor or '' }}" placeholder="XXX000000XXX"
-                           oninput="this.value = this.value.toUpperCase()">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Certificado (.cer)</label>
-                    <input type="file" name="certificado_cer" class="form-control" accept=".cer" {% if not cfg.certificado_cer %}required{% endif %}>
-                    {% if cfg.certificado_cer %}
-                    <small class="text-muted d-block mt-1">Archivo actual: {{ cfg.certificado_cer.split('/')[-1] }}</small>
-                    {% endif %}
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Llave privada (.key)</label>
-                    <input type="file" name="certificado_key" class="form-control" accept=".key" {% if not cfg.certificado_key %}required{% endif %}>
-                    {% if cfg.certificado_key %}
-                    <small class="text-muted d-block mt-1">Archivo actual: {{ cfg.certificado_key.split('/')[-1] }}</small>
-                    {% endif %}
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Contraseña de la e.firma</label>
-                    <input type="password" name="password_fiel" class="form-control" required
-                           value="{{ cfg.password_fiel or '' }}" placeholder="••••••••">
-                </div>
-                <div id="resultado-fiel" class="mt-2"></div>
-                <div class="alert alert-info py-2 mb-0 mt-3" style="font-size: 0.8rem;">
-                    <strong>Nota:</strong> La contraseña se guarda en el servidor.
-                </div>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Contraseña clave privada *</label>
+            <input type="password" name="password_fiel" value="{{ cfg.password_fiel or '' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small">Certificado (.cer)</label>
+            <input type="file" name="certificado_cer" accept=".cer" class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small">Llave privada (.key)</label>
+            <input type="file" name="certificado_key" accept=".key" class="form-control form-control-sm">
+        </div>
+        <div class="col-12">
+            <label class="form-check form-switch mt-1">
+                <input class="form-check-input" type="checkbox" name="guardar_historial_sat" value="true" {% if cfg.guardar_historial_sat %}checked{% endif %}>
+                <span class="form-check-label small">Guardar snapshots crudos del SAT (para reprocesar sin volver a pedir)</span>
+            </label>
+        </div>
+        <div class="col-12 d-flex justify-content-between align-items-center mt-3">
+            <button type="button" class="btn btn-sm btn-outline-info" onclick="probarFiel(this)">Probar conexión FIEL</button>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-sm btn-outline-primary">Guardar configuración</button>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary btn-sm" onclick="probarFiel()">
-                    🔑 Probar FIEL
-                </button>
-                <button type="submit" class="btn btn-outline-primary btn-sm">Guardar</button>
-            </div>
-        </form>
-    </div>
-</dialog>
+        </div>
+    </form>
+{% endcall %}
 
-<!-- ============================================================
-     MODAL: ZIP mensual
-     ============================================================ -->
-<dialog id="modal-zip">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-file-type-zip me-1" style="font-size: 1.15rem;"></i> Descargar ZIP mensual</h5>
-            <button type="button" class="btn-close btn-sm" onclick="document.getElementById('modal-zip').close()"></button>
-        </div>
-        <form method="get" action="/egresos/zip">
-            <div class="modal-body">
-                <p class="text-muted small mb-3">Incluye los XMLs y los Excel (PUE + PPD) del mes seleccionado.</p>
-                <div class="row g-3">
-                    <div class="col-md-4">
-                        <label class="form-label">Año</label>
-                        <input type="number" name="anio" class="form-control" required value="{{ anio_actual }}" min="2000" max="2100">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label">Mes</label>
-                        <select name="mes" class="form-select" required>
-                            {% for m in range(1, 13) %}
-                            <option value="{{ m }}" {% if m == mes_actual %}selected{% endif %}>{{ m }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label">Sucursal</label>
-                        <select name="sucursal" class="form-select" required>
-                            <option value="Baalak">Baalak</option>
-                            <option value="Animalia">Animalia</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="submit" class="btn btn-outline-primary btn-sm"> Descargar ZIP</button>
-            </div>
-        </form>
-    </div>
-</dialog>
+{{ ui.modal_arbol("modal-arbol-egresos", "Registros de Egresos por Año / Mes / Sucursal", "Haz clic en una sucursal para descargar el ZIP mensual (XML, PDF y Excel PUE/PPD).") }}
 
-<!-- ============================================================
-     MODAL: Reportes (árbol Año → Mes → Sucursal → PUE/PPD)
-     ============================================================ -->
-<dialog id="modal-reportes" style="max-width: 760px; width: 92vw;">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-list me-1" style="font-size: 1.15rem;"></i> Reportes disponibles</h5>
-            <button type="button" class="btn-close btn-sm"
-                    onclick="document.getElementById('modal-reportes').close()"></button>
-        </div>
-        <div class="modal-body" style="max-height: 70vh; overflow: auto;">
-            <div id="arbol-reportes">
-                <p class="text-muted small mb-2">
-                    Clic en <strong>Sucursal</strong> o <strong>PUE/PPD</strong> para aplicar ese filtro.
-                </p>
-                <div class="text-muted text-center py-4">Cargando...</div>
-            </div>
-        </div>
-        <div class="modal-footer">
-            <span class="text-muted small me-auto" id="arbol-resumen"></span>
-        </div>
-    </div>
-</dialog>
+<form id="form-reset-egresos" method="post" action="/egresos/reset" class="d-none"></form>
+{% endblock %}
 
-<!-- ============================================================
-     JS
-     ============================================================ -->
+{% block scripts %}
 <script>
-let pollingSat = null;
+VetUI.vincularBuscadorTabla("buscador-egresos", "tbody-egresos");
 
-function abrirModalDescarga() {
-    const modal = document.getElementById('modal-descarga-sat');
-    modal.showModal();
-
-    const jobId = modal.dataset.jobId;
-    if (jobId) {
-        iniciarPolling(jobId);
-    }
+let satJobActual = {{ job_activo.id | tojson if job_activo else 'null' }};
+if (satJobActual) {
+    VetUI.abrirModal("modal-sat");
+    monitorearJobSat(satJobActual);
 }
 
-function cerrarModalDescarga() {
-    document.getElementById('modal-descarga-sat').close();
+function confirmarResetEgresos() {
+    VetUI.cerrarMenusMas();
+    if (!confirm("¿Seguro que deseas borrar TODOS los egresos y archivos XML/PDF? (No borra tu e.firma ni el historial de snapshots)")) return;
+    document.getElementById("form-reset-egresos").submit();
 }
 
-// ============================================================
-// Modal de Reportes (árbol jerárquico)
-// ============================================================
-const MESES_ES_REP = ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
-                      'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-
-function fmtMonto(n) {
-    return (n || 0).toLocaleString('es-MX', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-    });
-}
-
-async function abrirModalReportes() {
-    const modal = document.getElementById('modal-reportes');
-    const cont = document.getElementById('arbol-reportes');
-    const resumen = document.getElementById('arbol-resumen');
-
-    modal.showModal();
-    cont.innerHTML = '<div class="text-muted text-center py-4">Cargando...</div>';
-    resumen.textContent = '';
-
+async function cambiarSucursalEgreso(uuid, selectEl) {
+    const fd = new FormData();
+    fd.append("sucursal_nueva", selectEl.value);
     try {
-        const resp = await fetch('/egresos/arbol');
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        const data = await resp.json();
-
-        const anios = Object.keys(data).filter(k => k !== '_total');
-        if (anios.length === 0) {
-            cont.innerHTML = '<div class="text-muted text-center py-4">No hay egresos registrados aún.</div>';
-            return;
-        }
-
-        cont.innerHTML = '';
-        const ul = document.createElement('ul');
-        ul.className = 'arbol-reportes';
-
-        anios.sort().reverse().forEach(anio => {
-            ul.appendChild(crearNodoAnio(anio, data[anio]));
-        });
-        cont.appendChild(ul);
-
-        const tGlobal = data._total || {n: 0, total: 0};
-        resumen.textContent = `Total general: ${tGlobal.n} facturas · $${fmtMonto(tGlobal.total)}`;
-
-    } catch (e) {
-        cont.innerHTML = `<div class="text-danger text-center py-4">Error al cargar reportes: ${e.message}</div>`;
-    }
-}
-
-function crearNodoAnio(anio, meses) {
-    const li = document.createElement('li');
-    const det = document.createElement('details');
-    const sum = document.createElement('summary');
-
-    const t = meses._total || {n: 0, total: 0};
-    sum.innerHTML = `<strong>📅 ${anio}</strong>
-                     <span class="text-muted small ms-2">${t.n} facturas · $${fmtMonto(t.total)}</span>`;
-    det.appendChild(sum);
-
-    const ulMes = document.createElement('ul');
-    Object.keys(meses)
-        .filter(k => k !== '_total')
-        .sort()
-        .forEach(mes => {
-            ulMes.appendChild(crearNodoMes(anio, mes, meses[mes]));
-        });
-    det.appendChild(ulMes);
-    li.appendChild(det);
-    return li;
-}
-
-function crearNodoMes(anio, mes, sucursales) {
-    const li = document.createElement('li');
-    const det = document.createElement('details');
-    const sum = document.createElement('summary');
-
-    const t = sucursales._total || {n: 0, total: 0};
-    const nombreMes = MESES_ES_REP[parseInt(mes, 10) - 1] || mes;
-    sum.innerHTML = `<strong>📆 ${nombreMes}</strong>
-                     <span class="text-muted small ms-2">${t.n} facturas · $${fmtMonto(t.total)}</span>`;
-    det.appendChild(sum);
-
-    const ulSuc = document.createElement('ul');
-    Object.keys(sucursales)
-        .filter(k => k !== '_total')
-        .sort()
-        .forEach(suc => {
-            ulSuc.appendChild(crearNodoSucursal(anio, mes, suc, sucursales[suc]));
-        });
-    det.appendChild(ulSuc);
-    li.appendChild(det);
-    return li;
-}
-
-function crearNodoSucursal(anio, mes, sucursal, metodos) {
-    const li = document.createElement('li');
-
-    // --- Sucursal como botón (no details) ---
-    const btnSuc = document.createElement('button');
-    btnSuc.type = 'button';
-    btnSuc.className = 'nodo-sucursal-btn';
-    const t = metodos._total || {n: 0, total: 0};
-    const nombreSuc = sucursal === '_sin_sucursal' ? 'Sin sucursal' : sucursal;
-    btnSuc.innerHTML = `<strong>🏢 ${nombreSuc}</strong>
-                        <span class="text-muted small ms-2">${t.n} facturas · $${fmtMonto(t.total)}</span>`;
-    btnSuc.title = `Clic para ver toda la sucursal ${nombreSuc}`;
-    btnSuc.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        aplicarFiltroReporte(anio, mes, sucursal, null);
-    });
-    li.appendChild(btnSuc);
-
-    // --- PUE / PPD debajo, indentados ---
-    const ulMet = document.createElement('ul');
-    ulMet.className = 'arbol-metodos';
-    ['PUE', 'PPD'].forEach(metodo => {
-        const info = metodos[metodo] || {n: 0, total: 0};
-        const liMet = document.createElement('li');
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'nodo-hoja' + (info.n === 0 ? ' nodo-vacio' : '');
-        btn.disabled = info.n === 0;
-        btn.innerHTML = `<strong>${metodo}</strong>
-                         <span class="text-muted small ms-2">${info.n} facturas · $${fmtMonto(info.total)}</span>`;
-        btn.title = info.n > 0
-            ? `Clic para filtrar ${metodo}`
-            : 'Sin facturas en este método';
-        btn.addEventListener('click', (ev) => {
-            ev.preventDefault();
-            ev.stopPropagation();
-            if (info.n === 0) return;
-            aplicarFiltroReporte(anio, mes, sucursal, metodo);
-        });
-
-        liMet.appendChild(btn);
-        ulMet.appendChild(liMet);
-    });
-    li.appendChild(ulMet);
-
-    return li;
-}
-
-function aplicarFiltroReporte(anio, mes, sucursal, metodo) {
-    const params = new URLSearchParams();
-
-    // Rango de fechas
-    if (anio && mes) {
-        const mesStr = String(mes).padStart(2, '0');
-        const ultimoDia = new Date(parseInt(anio, 10), parseInt(mes, 10), 0).getDate();
-        params.set('desde', `${anio}-${mesStr}-01`);
-        params.set('hasta', `${anio}-${mesStr}-${String(ultimoDia).padStart(2, '0')}`);
-    } else if (anio) {
-        params.set('desde', `${anio}-01-01`);
-        params.set('hasta', `${anio}-12-31`);
-    }
-
-    // Sucursal
-    if (sucursal && sucursal !== '_sin_sucursal') {
-        params.set('sucursal', sucursal);
-    }
-
-    // Método
-    if (metodo) {
-        params.set('metodo', metodo);
-    }
-
-    document.getElementById('modal-reportes').close();
-    window.location = '/egresos?' + params.toString();
-}
-
-// --- Config e.firma ---
-document.getElementById('form-config-efirma').addEventListener('submit', async function(e) {
-    e.preventDefault();
-    const btn = this.querySelector('button[type="submit"]');
-    const originalText = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = 'Guardando...';
-
-    try {
-        const fd = new FormData(this);
-        const resp = await fetch('/egresos/config', { method: 'POST', body: fd });
-        if (resp.ok) {
-            // Cerrar config y reabrir descarga (sin recargar)
-            document.getElementById('modal-config-efirma').close();
-            document.getElementById('modal-descarga-sat').showModal();
-            // Habilitar botón de iniciar descarga si estaba deshabilitado
-            const btnIniciar = document.getElementById('btn-iniciar-sat');
-            if (btnIniciar) {
-                btnIniciar.disabled = false;
-                btnIniciar.removeAttribute('title');
-            }
-            // Actualizar etiqueta de estado
-            const label = document.querySelector('#modal-descarga-sat .text-muted.small');
-            if (label) {
-                label.innerHTML = 'Configuración de la e.firma: <span class="text-success">✓ Lista</span>';
-            }
-        } else {
-            alert('Error al guardar la configuración');
-        }
+        await VetUI.api(`/egresos/cambiar-sucursal/${uuid}`, { method: "POST", body: fd });
+        VetUI.toast(`Sucursal actualizada a ${selectEl.value}`, "ok");
     } catch (err) {
-        alert('Error: ' + err.message);
-    } finally {
-        btn.disabled = false;
-        btn.textContent = originalText;
+        VetUI.toast(err.message, "error");
+    }
+}
+
+function abrirArbolEgresos() {
+    VetUI.abrirModal("modal-arbol-egresos");
+    VetUI.renderizarArbol({
+        url: "/egresos/arbol",
+        contenedorId: "modal-arbol-egresos-contenido",
+        resumenId: "modal-arbol-egresos-resumen",
+        renderHoja: (ruta, nodo, fmtTot) => {
+            if (ruta.length === 3) {
+                const [anio, mes, suc] = ruta;
+                const a = document.createElement("a");
+                a.className = "nodo-hoja d-flex justify-content-between";
+                a.href = `/egresos/zip?anio=${anio}&mes=${parseInt(mes, 10)}&sucursal=${encodeURIComponent(suc)}`;
+                a.innerHTML = `<span><i class="ti ti-file-zip me-1 text-primary"></i>${VetUI.escapeHtml(suc)}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
+                return a;
+            }
+            return null;
+        }
+    });
+}
+
+document.getElementById("form-efirma")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await VetUI.api("/egresos/config", { method: "POST", body: new FormData(e.target) });
+        VetUI.toast("Configuración e.firma guardada", "ok");
+        setTimeout(() => location.reload(), 800);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
     }
 });
 
-async function probarFiel() {
-    const form = document.getElementById('form-config-efirma');
-    const fd = new FormData(form);
-    const resultado = document.getElementById('resultado-fiel');
-    resultado.innerHTML = '<span class="text-muted">Probando...</span>';
-
+async function probarFiel(btn) {
+    const form = document.getElementById("form-efirma");
     try {
-        const resp = await fetch('/egresos/probar-fiel', { method: 'POST', body: fd });
-        const data = await resp.json();
-        if (data.ok) {
-            resultado.innerHTML = `<div class="alert alert-success py-2 mb-0">✅ ${data.mensaje}</div>`;
-        } else {
-            resultado.innerHTML = `<div class="alert alert-danger py-2 mb-0">❌ ${data.mensaje}</div>`;
-        }
+        const res = await VetUI.api("/egresos/probar-fiel", { method: "POST", body: new FormData(form) }, btn);
+        if (!res) return;
+        VetUI.toast(res.mensaje, res.ok ? "ok" : "error", 4500);
     } catch (err) {
-        resultado.innerHTML = `<div class="alert alert-danger py-2 mb-0">Error: ${err.message}</div>`;
+        VetUI.toast(err.message, "error");
     }
 }
 
-// --- Descarga SAT ---
-async function iniciarDescargaSAT() {
-    const inicio = document.querySelector('input[name="fecha_inicio"]').value;
-    const fin = document.querySelector('input[name="fecha_fin"]').value;
-
-    if (!inicio || !fin) {
-        alert('Selecciona ambas fechas');
-        return;
-    }
-
-    const btn = document.getElementById('btn-iniciar-sat');
-    btn.disabled = true;
-    document.getElementById('form-solicitud').style.display = 'none';
-    document.getElementById('progreso-sat').style.display = 'block';
-
-    const fd = new URLSearchParams();
-    fd.append('fecha_inicio', inicio);
-    fd.append('fecha_fin', fin);
-
+document.getElementById("form-sat")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-iniciar-sat");
     try {
-        const resp = await fetch('/egresos/solicitar', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-            body: fd
-        });
-        const data = await resp.json();
-        if (data.job_id) {
-            iniciarPolling(data.job_id);
-        } else {
-            alert('Error: ' + (data.error || 'No se pudo iniciar'));
-            btn.disabled = false;
+        const res = await VetUI.api("/egresos/solicitar", { method: "POST", body: new FormData(e.target) }, btn);
+        if (res && res.job_id) monitorearJobSat(res.job_id);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+});
+
+async function retomarSolicitudSat(btn) {
+    try {
+        const res = await VetUI.api("/egresos/retomar", { method: "POST" }, btn);
+        if (res && res.job_id) {
+            VetUI.abrirModal("modal-sat");
+            monitorearJobSat(res.job_id);
         }
     } catch (err) {
-        alert('Error: ' + err.message);
-        btn.disabled = false;
+        VetUI.toast(err.message, "error");
     }
 }
 
-async function retomarSolicitud() {
-    const btn = document.getElementById('btn-iniciar-sat');
-    btn.disabled = true;
-    document.getElementById('form-solicitud').style.display = 'none';
-    document.getElementById('progreso-sat').style.display = 'block';
-
-    try {
-        const resp = await fetch('/egresos/retomar', { method: 'POST' });
-        const data = await resp.json();
-        if (data.job_id) {
-            iniciarPolling(data.job_id);
-        } else {
-            alert('Error: ' + (data.error || 'No se pudo retomar'));
-            btn.disabled = false;
-        }
-    } catch (err) {
-        alert('Error: ' + err.message);
-        btn.disabled = false;
-    }
+async function cancelarJobSat() {
+    if (!satJobActual) return;
+    await VetUI.api(`/egresos/cancelar/${satJobActual}`, { method: "POST" });
 }
 
-function iniciarPolling(jobId) {
-    document.getElementById('form-solicitud').style.display = 'none';
-    document.getElementById('progreso-sat').style.display = 'block';
+function monitorearJobSat(jobId) {
+    satJobActual = jobId;
+    document.getElementById("sat-progreso-wrap").classList.remove("d-none");
+    document.getElementById("btn-cancelar-sat").classList.remove("d-none");
+    const barra = document.getElementById("sat-barra");
+    const logEl = document.getElementById("sat-log");
 
-    if (pollingSat) clearInterval(pollingSat);
-    let vimosProgreso = false;
-
-    const consultar = async () => {
+    const timer = setInterval(async () => {
         try {
-            const resp = await fetch('/egresos/estado-solicitud/' + jobId);
-            if (!resp.ok) {
-                const texto = document.getElementById('progreso-texto-sat');
-                texto.textContent = 'El job ya no existe en memoria. Puedes reintentar o revisar el estado del SAT.';
-                document.getElementById('barra-fill-sat').style.width = '100%';
-                document.getElementById('barra-fill-sat').classList.remove('progress-bar-animated');
-                document.getElementById('barra-fill-sat').classList.add('bg-secondary');
-                if (pollingSat) clearInterval(pollingSat);
-                pollingSat = null;
-                return;
+            const st = await VetUI.api(`/egresos/estado-solicitud/${jobId}`);
+            barra.style.width = `${st.progreso || 0}%`;
+            logEl.textContent = (st.mensajes || []).join("\n");
+            logEl.scrollTop = logEl.scrollHeight;
+            if (["ok", "error", "cancelado"].includes(st.estado)) {
+                clearInterval(timer);
+                document.getElementById("btn-cancelar-sat").classList.add("d-none");
+                VetUI.toast(st.resultado?.resumen || `Estado: ${st.estado}`, st.estado === "ok" ? "ok" : "error", 5000);
+                if (st.estado === "ok") setTimeout(() => location.reload(), 1500);
             }
-            const job = await resp.json();
-
-            const fill = document.getElementById('barra-fill-sat');
-            const texto = document.getElementById('progreso-texto-sat');
-            const logBox = document.getElementById('progreso-log-sat');
-
-            fill.style.width = (job.progreso || 0) + '%';
-            const msgs = job.mensajes || [];
-            if (msgs.length > 0) {
-                texto.textContent = msgs[msgs.length - 1];
-                logBox.textContent = msgs.join('\n');
-                logBox.scrollTop = logBox.scrollHeight;
-            }
-
-            const enCurso = !['ok', 'error', 'cancelado'].includes(job.estado);
-            if (enCurso) vimosProgreso = true;
-
-            if (!enCurso) {
-                if (pollingSat) clearInterval(pollingSat);
-                pollingSat = null;
-
-                if (job.estado === 'ok' && job.resultado) {
-                    texto.textContent = '✅ ' + (job.resultado.resumen || 'Completado');
-                    fill.classList.remove('progress-bar-animated');
-                    fill.classList.add('bg-success');
-                    fill.style.width = '100%';
-                    if (vimosProgreso) {
-                        setTimeout(() => {
-                            window.location.href = '/egresos?resumen=' +
-                                encodeURIComponent(job.resultado.resumen);
-                        }, 3000);
-                    }
-                } else if (job.estado === 'error') {
-                    texto.textContent = '❌ Error: revisa el log';
-                    fill.classList.remove('progress-bar-animated');
-                    fill.classList.add('bg-danger');
-                    fill.style.width = '100%';
-                } else if (job.estado === 'cancelado') {
-                    texto.textContent = '⏹️ Cancelado';
-                    fill.classList.remove('progress-bar-animated');
-                    fill.classList.add('bg-secondary');
-                    fill.style.width = '100%';
-                }
-            }
-        } catch (e) {
-            console.error(e);
+        } catch (_) {
+            clearInterval(timer);
         }
-    };
-
-    consultar();
-    pollingSat = setInterval(consultar, 5000);
-}
-
-// --- Marcar Animalia - Baalak ---
-async function cambiarSucursal(uuid, sucursalNueva) {
-    const mensaje = sucursalNueva === 'Animalia'
-        ? '¿Marcar el proveedor como Animalia? Se guardará para futuras descargas.'
-        : '¿Regresar la factura a Baalak? Se quitará de la lista de Animalia.';
-
-    if (!confirm(mensaje)) return;
-
-    try {
-        const fd = new URLSearchParams();
-        fd.append('sucursal_nueva', sucursalNueva);
-        const resp = await fetch('/egresos/cambiar-sucursal/' + uuid, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-            body: fd,
-        });
-        if (resp.ok) {
-            window.location.reload();
-        } else {
-            const data = await resp.json().catch(() => ({}));
-            alert('Error: ' + (data.error || 'No se pudo cambiar'));
-        }
-    } catch (err) {
-        alert('Error: ' + err.message);
-    }
-}
-
-// --- Reset ---
-function confirmarReset(event) {
-    if (!confirm('⚠️ RESET TOTAL DE EGRESOS\n\nSe van a borrar:\n• Todos los registros\n• Todos los XMLs\n• Todos los logs\n\nNo se toca otros módulos.\n\n¿Continuar?')) {
-        event.preventDefault();
-        return false;
-    }
-    return confirm('ÚLTIMA CONFIRMACIÓN\n\n¿Estás SEGURO?\n\nEsta acción NO se puede deshacer.');
+    }, 2500);
 }
 </script>
 {% endblock %}

@@ -226,7 +226,7 @@ async def index(request: Request):
 
     # --- Libres: enviado por mensaje exacto (como citas/vacunas) ---
     libres_lista = clientes_libres.cargar()
-    plantilla_activa = _resolver_plantilla(request.query_params.get("plantilla_libres"))
+    plantilla_activa = _resolver_plantilla(request.query_params.get("plantilla_id"))
     nombre_clinica = nombre_clinica_activa()
 
     libres_rich = []
@@ -404,7 +404,9 @@ async def marcar(tipo: str, idx: int, plantilla_id: int = 0):
     else:
         mensaje = _mensaje_de(c)
 
-    historial.marcar_enviado(c["telefono"], tipo, mensaje, c.get("nombre", ""))
+    ok = historial.marcar_enviado(c["telefono"], tipo, mensaje, c.get("nombre", ""))
+    if ok is False:   # si haces que marcar_enviado devuelva bool
+        raise HTTPException(500, "No se pudo guardar el historial en disco (permisos).")
     return JSONResponse({"ok": True})
 
 

@@ -1,98 +1,69 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}VetSuite Web{% endblock %}</title>
-    <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
-    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@latest/dist/css/tabler.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
-    <link href="/static/style.css" rel="stylesheet">
-    {% block head %}{% endblock %}
+    <link rel="icon" href="/static/favicon.ico">
+    <link rel="stylesheet" href="/static/vendor/tabler.min.css">
+    <link rel="stylesheet" href="/static/vendor/tabler-icons.min.css">
+    <link rel="stylesheet" href="/static/style.css?v=5">
+    {% block head_extra %}{% endblock %}
 </head>
-<body class="layout-fluid {% block body_class %}{% endblock %}">
-    {% set __mods = modulos_ip(request) %}
+<body>
+    {% set permitidos = modulos_ip(request) %}
+    {% set es_admin = es_admin_ip(request) %}
+    {% set path = request.url.path %}
+
     <div class="page">
-        <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+        <aside class="navbar navbar-vertical navbar-expand-lg navbar-dark">
             <div class="container-fluid">
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu">
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu"
+                        aria-controls="sidebar-menu" aria-expanded="false" aria-label="Menú">
                     <span class="navbar-toggler-icon"></span>
                 </button>
-                <h1 class="navbar-brand navbar-brand-autodark">
-                    <span style="font-size: 1.15rem; font-weight: 600;"><i class="ti ti-paw me-1" style="font-size: 1.25rem;"></i> VetSuite</span>
+
+                <h1 class="navbar-brand navbar-brand-autodark py-3">
+                    <a href="/" class="text-white text-decoration-none d-flex align-items-center gap-2">
+                        <i class="ti ti-paw"></i>
+                        <span>VetSuite</span>
+                    </a>
                 </h1>
+
                 <div class="collapse navbar-collapse" id="sidebar-menu">
-                    <ul class="navbar-nav pt-lg-3">
-                        {% if 'ingresos' in __mods %}
-                            <li class="nav-item {% if request.url.path.startswith('/ingresos') %}active{% endif %}">
-                                <a class="nav-link" href="/ingresos">
-                                    <span class="nav-link-icon"><i class="ti ti-inbox" style="font-size: 1.25rem;"></i></span>
-                                    <span class="nav-link-title">Ingresos</span>
-                                </a>
-                            </li>
-                        {% endif %}
-                        
-                        {% if 'egresos' in __mods %}
-                            <li class="nav-item {% if request.url.path.startswith('/egresos') %}active{% endif %}">
-                                <a class="nav-link" href="/egresos">
-                                    <span class="nav-link-icon"><i class="ti ti-send" style="font-size: 1.25rem;"></i></span>
-                                    <span class="nav-link-title">Egresos</span>
-                                </a>
-                            </li>
-                        {% endif %}
+                    <ul class="navbar-nav pt-lg-2">
+                        {% set menu = [
+                            ("ingresos", "ti-cash", "Ingresos"),
+                            ("egresos", "ti-receipt-2", "Egresos"),
+                            ("corte_semanal", "ti-calendar-stats", "Corte Semanal"),
+                            ("servicios_externos", "ti-stethoscope", "Servicios Externos"),
+                            ("recordatorios", "ti-brand-whatsapp", "Recordatorios"),
+                            ("convenios", "ti-file-certificate", "Convenios"),
+                            ("cuentas_por_cobrar", "ti-report-money", "Cuentas por Cobrar"),
+                        ] %}
 
-                        {% if 'corte semanal' in __mods %}
-                            <li class="nav-item {% if request.url.path.startswith('/corte_semanal') %}active{% endif %}">
-                                <a class="nav-link" href="/corte_semanal">
-                                    <span class="nav-link-icon"><i class="ti ti-chart-histogram" style="font-size: 1.25rem;"></i></span>
-                                    <span class="nav-link-title">Corte Semanal</span>
+                        {% for clave, icono, etiqueta in menu %}
+                            {% if clave in permitidos %}
+                            <li class="nav-item {% if path == '/' ~ clave or path.startswith('/' ~ clave ~ '/') %}active{% endif %}">
+                                <a class="nav-link" href="/{{ clave }}">
+                                    <span class="nav-link-icon d-md-none d-lg-inline-block">
+                                        <i class="ti {{ icono }}"></i>
+                                    </span>
+                                    <span class="nav-link-title">{{ etiqueta }}</span>
                                 </a>
                             </li>
-                        {% endif %}
+                            {% endif %}
+                        {% endfor %}
 
-                        {% if 'servicios externos' in __mods %}
-                            <li class="nav-item {% if request.url.path.startswith('/servicios_externos') %}active{% endif %}">
-                                <a class="nav-link" href="/servicios_externos">
-                                    <span class="nav-link-icon"><i class="ti ti-truck" style="font-size: 1.25rem;"></i></span>
-                                    <span class="nav-link-title">Servicios Externos</span>
-                                </a>
-                            </li>
-                        {% endif %}
-
-                        {% if 'recordatorios' in __mods %}
-                            <li class="nav-item {% if request.url.path.startswith('/recordatorios') %}active{% endif %}">
-                                <a class="nav-link" href="/recordatorios">
-                                    <span class="nav-link-icon"><i class="ti ti-calendar" style="font-size: 1.25rem;"></i></span>
-                                    <span class="nav-link-title">Recordatorios</span>
-                                </a>
-                            </li>
-                        {% endif %}
-
-                        {% if 'convenios' in __mods %}
-                            <li class="nav-item {% if request.url.path.startswith('/convenios') %}active{% endif %}">
-                                <a class="nav-link" href="/convenios">
-                                    <span class="nav-link-icon"><i class="ti ti-file-text" style="font-size: 1.25rem;"></i></span>
-                                    <span class="nav-link-title">Convenios</span>
-                                </a>
-                            </li>
-                        {% endif %}
-
-                        {% if 'cuentas por cobrar' in __mods %}
-                            <li class="nav-item {% if request.url.path.startswith('/cuentas_por_cobrar') %}active{% endif %}">
-                                <a class="nav-link" href="/cuentas_por_cobrar">
-                                    <span class="nav-link-icon"><i class="ti ti-cash-banknote" style="font-size: 1.25rem;"></i></span>
-                                    <span class="nav-link-title">Cuentas por Cobrar</span>
-                                </a>
-                            </li>
-                        {% endif %}
-
-                        {% if es_admin_ip(request) %}
-                            <li class="nav-item {% if request.url.path.startswith('/admin_ips') %}active{% endif %}">
-                                <a class="nav-link" href="/admin_ips">
-                                    <span class="nav-link-icon"><i class="ti ti-key" style="font-size: 1.25rem;"></i></span>
-                                    <span class="nav-link-title">Permisos IP</span>
-                                </a>
-                            </li>
+                        {% if es_admin %}
+                        <li class="nav-item mt-3 pt-2 border-top border-secondary {% if path.startswith('/admin_ips') %}active{% endif %}">
+                            <a class="nav-link" href="/admin_ips">
+                                <span class="nav-link-icon d-md-none d-lg-inline-block">
+                                    <i class="ti ti-shield-lock"></i>
+                                </span>
+                                <span class="nav-link-title">Permisos IP</span>
+                            </a>
+                        </li>
                         {% endif %}
                     </ul>
                 </div>
@@ -108,7 +79,8 @@
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/@tabler/core@latest/dist/js/tabler.min.js"></script>
+    <script src="/static/vendor/tabler.min.js" defer></script>
+    <script src="/static/app.js?v=5"></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -1,9 +1,11 @@
-# core/recordatorios/historial.py
-"""
-Historial de envíos. Igual que escritorio: clave (telefono, tipo, hash_mensaje).
-"""
+# -*- coding: utf-8 -*-
+"""Historial persistente de envíos de Recordatorios."""
+from __future__ import annotations
+from datetime import datetime
 import hashlib
-from core.rutas_recordatorios import HISTORIAL_FILE, cargar_json, guardar_json
+
+from core.rutas_recordatorios import HISTORIAL_FILE
+from shared.json_store import guardar_json, leer_json
 
 
 def _hash(mensaje: str) -> str:
@@ -11,32 +13,30 @@ def _hash(mensaje: str) -> str:
 
 
 def _cargar() -> dict:
-    data = cargar_json(HISTORIAL_FILE, {"envios": []})
-    if not isinstance(data, dict) or "envios" not in data:
-        data = {"envios": []}
+    data = leer_json(HISTORIAL_FILE, {"envios": []})
+    if not isinstance(data, dict) or not isinstance(data.get("envios"), list):
+        return {"envios": []}
     return data
 
 
-def _guardar(data: dict) -> None:
-    guardar_json(HISTORIAL_FILE, data)
+def _guardar(data: dict) -> bool:
+    return guardar_json(HISTORIAL_FILE, data)
 
 
 def ya_fue_enviado(telefono: str, tipo: str, mensaje: str) -> bool:
     h = _hash(mensaje)
-    for e in _cargar()["envios"]:
-        if e.get("telefono") == telefono and e.get("tipo") == tipo and e.get("hash") == h:
-            return True
-    return False
+    return any(
+        e.get("telefono") == telefono and e.get("tipo") == tipo and e.get("hash") == h
+        for e in _cargar()["envios"]
+    )
 
 
-def marcar_enviado(telefono: str, tipo: str, mensaje: str, nombre: str = "") -> None:
+def marcar_enviado(telefono: str, tipo: str, mensaje: str, nombre: str = "") -> bool:
     data = _cargar()
     h = _hash(mensaje)
-    # Evitar duplicados
     for e in data["envios"]:
         if e.get("telefono") == telefono and e.get("tipo") == tipo and e.get("hash") == h:
-            return
-    from datetime import datetime
+            return True
     data["envios"].append({
         "telefono": telefono,
         "tipo": tipo,
@@ -44,25 +44,24 @@ def marcar_enviado(telefono: str, tipo: str, mensaje: str, nombre: str = "") -> 
         "nombre": nombre,
         "enviado_en": datetime.now().isoformat(timespec="seconds"),
     })
-    _guardar(data)
+    return _guardar(data)
 
 
-def desmarcar_enviado(telefono: str, tipo: str) -> None:
+def desmarcar_enviado(telefono: str, tipo: str) -> bool:
     data = _cargar()
     data["envios"] = [
         e for e in data["envios"]
         if not (e.get("telefono") == telefono and e.get("tipo") == tipo)
     ]
-    _guardar(data)
+    return _guardar(data)
 
 
-def listar_envios() -> list:
+def listar_envios() -> list[dict]:
     return _cargar()["envios"]
 
+
 def fue_enviado_alguna_vez(telefono: str, tipo: str) -> bool:
-    """True si el teléfono ya tiene algún envío con ese tipo (cualquier mensaje)."""
-    data = _cargar()  # o como se llame tu loader interno
-    for item in data:
-        if item.get("telefono") == telefono and item.get("tipo") == tipo:
-            return True
-    return False
+    return any(
+        e.get("telefono") == telefono and e.get("tipo") == tipo
+        for e in _cargar()["envios"]
+    )

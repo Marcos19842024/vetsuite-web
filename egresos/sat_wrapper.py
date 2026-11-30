@@ -1,29 +1,25 @@
-"""
-Wrapper del SAT para la web.
-Importa las funciones de sat/ (tu código original) y las adapta
-para el flujo web (sin tkinter, sin mensajes bloqueantes).
+# -*- coding: utf-8 -*-
+"""Wrapper web del SAT e ingesta unificada de XMLs de Egresos."""
+from __future__ import annotations
+from pathlib import Path
+from typing import Callable
 
-La configuración (FIEL, solicitud activa, proveedores) se lee y escribe
-desde `egresos.config_egresos` — única fuente de verdad. Este módulo solo
-se encarga de la interacción con `sat/`.
-"""
+from egresos import manager as em
 from egresos.config_egresos import (
     cargar_config_egresos as cargar_config,
-    guardar_config_egresos as guardar_config,
+    cargar_proveedores_sucursal,
     cargar_solicitud_activa,
+    get_fiel,
+    guardar_config_egresos as guardar_config,
+    guardar_proveedores_sucursal,
     guardar_solicitud_activa,
     limpiar_solicitud_activa,
-    cargar_proveedores_sucursal,
-    guardar_proveedores_sucursal,
-    get_fiel,
 )
+from shared.db import get_conn
+from shared.fechas import anio_mes_carpeta, normalizar_fecha_iso
 
 
-def probar_fiel(rfc, cer, key, pwd):
-    """
-    Prueba la FIEL sin gastar solicitud.
-    Devuelve {"ok": bool, "mensaje": str}.
-    """
+def probar_fiel(rfc: str, cer: str, key: str, pwd: str) -> dict:
     try:
         from sat.descarga import probar_fiel as _probar
         return _probar(cer, key, pwd)
@@ -31,12 +27,7 @@ def probar_fiel(rfc, cer, key, pwd):
         return {"ok": False, "mensaje": f"Error: {e}"}
 
 
-def solicitar_descarga(rfc, cer, key, pwd, fecha_inicio, fecha_fin):
-    """
-    Solicita descarga al SAT.
-    fecha_inicio, fecha_fin: datetime.
-    Devuelve el dict con id_solicitud o error.
-    """
+def solicitar_descarga(rfc: str, cer: str, key: str, pwd: str, fecha_inicio, fecha_fin) -> dict:
     try:
         from sat.descarga import solicitar_descarga as _solicitar
         return _solicitar(cer, key, pwd, rfc, fecha_inicio, fecha_fin)
@@ -44,11 +35,7 @@ def solicitar_descarga(rfc, cer, key, pwd, fecha_inicio, fecha_fin):
         return {"error": str(e)}
 
 
-def verificar_solicitud(rfc, cer, key, pwd, id_solicitud):
-    """
-    Verifica el estado de una solicitud.
-    Devuelve {"estado": "1"|"2"|"3"|"4"|"5", "mensaje", "paquetes", "numero_cfdis"}.
-    """
+def verificar_solicitud(rfc: str, cer: str, key: str, pwd: str, id_solicitud: str) -> dict:
     try:
         from sat.descarga import verificar_solicitud as _verificar
         return _verificar(cer, key, pwd, rfc, id_solicitud)
@@ -56,120 +43,104 @@ def verificar_solicitud(rfc, cer, key, pwd, id_solicitud):
         return {"estado": "?", "mensaje": f"Error: {e}", "paquetes": [], "numero_cfdis": "0"}
 
 
-def descargar_paquetes(rfc, cer, key, pwd, paquetes, carpeta_destino, id_solicitud=None):
-    """
-    Descarga los paquetes ZIP y extrae los XMLs.
-    Devuelve lista de paths de XMLs.
-    """
+def descargar_paquetes(rfc: str, cer: str, key: str, pwd: str, paquetes: list, carpeta_destino: Path, id_solicitud: str | None = None) -> list:
     try:
         from sat.descarga import descargar_paquetes as _descargar
-        return _descargar(
-            cer, key, pwd, rfc, paquetes,
-            carpeta_destino=str(carpeta_destino),
-            id_solicitud=id_solicitud,
-        )
+        return _descargar(cer, key, pwd, rfc, paquetes, carpeta_destino=str(carpeta_destino), id_solicitud=id_solicitud)
     except Exception as e:
-        print(f"Error descargando paquetes: {e}")
+        print(f"[sat_wrapper] Error descargando paquetes: {e}")
         return []
 
 
-def procesar_xmls(carpeta_xml):
-    """
-    Procesa todos los XMLs de una carpeta con `sat/procesar_xml.py`.
-    Devuelve lista de facturas (dicts).
-    """
+def procesar_xmls(carpeta_xml: Path | str) -> list[dict]:
     try:
         from sat.procesar_xml import procesar_carpeta
         return procesar_carpeta(str(carpeta_xml))
     except Exception as e:
-        print(f"Error procesando XMLs: {e}")
+        print(f"[sat_wrapper] Error procesando XMLs: {e}")
         return []
 
 
-def guardar_facturas_egresos(facturas, anio):
+def ingestar_facturas_sat(
+    facturas: list[dict],
+    on_log: Callable[[str], None] | None = None,
+    mover_origen: bool = True,
+) -> dict:
     """
-    Guarda las facturas en SQLite (no en JSON como escritorio).
-    Deduplica por UUID.
-    Devuelve (nuevas, duplicadas).
+    Deduplica por UUID, clasifica sucursal, mueve XML (o copia si es snapshot),
+    genera PDF e inserta en SQLite.
     """
-    from shared.db import get_conn
-    from datetime import datetime as dt
-
     conn = get_conn()
-    nuevas = 0
-    duplicadas = 0
+    prov = cargar_proveedores_sucursal()
+    nuevas = duplicadas = pdfs_generados = errores = 0
 
-    for f in facturas:
-        uuid = (f.get("uuid") or "").strip().upper()
-        if not uuid:
-            continue
-
-        existe = conn.execute(
-            "SELECT 1 FROM egresos WHERE uuid = ?", (uuid,)
-        ).fetchone()
-        if existe:
-            duplicadas += 1
-            continue
-
-        # Fecha ISO
-        fecha_iso = ""
-        if f.get("fecha"):
+    try:
+        for f in facturas:
             try:
-                fecha_iso = dt.strptime(
-                    f["fecha"], "%d/%m/%Y"
-                ).strftime("%Y-%m-%d")
-            except ValueError:
-                fecha_iso = ""
+                uuid_f = (f.get("uuid") or "").strip().upper()
+                if not uuid_f:
+                    continue
 
-        # Sucursal: por proveedores_sucursal.json o default Baalak
-        rfc_emisor = (f.get("rfc_emisor") or "").strip().upper()
-        prov = cargar_proveedores_sucursal()
-        sucursal = prov.get(rfc_emisor, "Baalak")
+                if conn.execute("SELECT 1 FROM egresos WHERE uuid = ?", (uuid_f,)).fetchone():
+                    duplicadas += 1
+                    continue
 
-        conn.execute(
-            "INSERT INTO egresos "
-            "(fecha, folio, uuid, proveedor, rfc, total, sucursal, "
-            "metodo_pago, forma_pago, notas) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                fecha_iso,
-                f.get("folio", ""),
-                uuid,
-                f.get("nombre_emisor", ""),
-                rfc_emisor,
-                f.get("total", 0),
-                sucursal,
-                f.get("metodo_pago", "PUE"),
-                f.get("forma_pago_texto", "Efectivo"),
-                f.get("observacion", ""),
-            ),
-        )
-        nuevas += 1
+                rfc_emisor = (f.get("rfc_emisor") or "").strip().upper()
+                sucursal = prov.get(rfc_emisor, "Baalak")
+                fecha_iso = normalizar_fecha_iso(f.get("fecha"))
+                anio, mes = anio_mes_carpeta(fecha_iso)
 
-    conn.commit()
-    conn.close()
-    return nuevas, duplicadas
+                metodo = f.get("metodo_pago", "PUE")
+                forma = f.get("forma_pago_texto", "Efectivo")
+                serie = f.get("serie", "")
+                folio = f.get("folio", "")
+                ruta_xml = Path(f.get("ruta_xml", ""))
 
+                if ruta_xml.exists():
+                    try:
+                        if mover_origen:
+                            xml_final = em.mover_xml_a_destino(ruta_xml, anio, mes, sucursal, metodo, forma, serie, folio)
+                        else:
+                            import shutil
+                            dest_dir = em.carpeta_xml(anio, mes, sucursal, metodo, forma)
+                            dest_dir.mkdir(parents=True, exist_ok=True)
+                            nombre = f"{em.nombre_base_cfdi(serie, folio, ruta_xml.stem)}.xml"
+                            xml_final = dest_dir / nombre
+                            shutil.copy2(ruta_xml, xml_final)
 
-def marcar_animalia(uuid, rfc):
-    """
-    Marca un proveedor como Animalia:
-    1. Actualiza el registro en SQLite (sucursal = 'Animalia').
-    2. Guarda el RFC en proveedores_sucursal.json para futuras descargas.
-    """
-    from shared.db import get_conn
+                        if xml_final and xml_final.exists():
+                            pdf_p = em.generar_pdf_desde_xml(xml_final, anio, mes, sucursal, metodo, forma, serie, folio)
+                            if pdf_p:
+                                pdfs_generados += 1
+                    except Exception as e:
+                        errores += 1
+                        if on_log:
+                            on_log(f"Error archivo {folio}: {e}")
 
-    conn = get_conn()
-    conn.execute(
-        "UPDATE egresos SET sucursal = 'Animalia' WHERE uuid = ?",
-        (uuid,),
-    )
-    conn.commit()
-    conn.close()
+                conn.execute(
+                    "INSERT INTO egresos (fecha, folio, uuid, proveedor, rfc, total, sucursal, metodo_pago, forma_pago, notas, serie) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        fecha_iso, folio, uuid_f, f.get("nombre_emisor", ""),
+                        rfc_emisor, f.get("total", 0), sucursal,
+                        metodo, forma, f.get("observacion", ""), serie,
+                    ),
+                )
+                nuevas += 1
+            except Exception as e:
+                errores += 1
+                if on_log:
+                    on_log(f"Error factura: {e}")
 
-    if rfc:
-        prov = cargar_proveedores_sucursal()
-        prov[rfc.strip().upper()] = "Animalia"
-        guardar_proveedores_sucursal(prov)
+        conn.commit()
+    finally:
+        conn.close()
 
-    return True
+    resumen = f"Importadas: {nuevas} | Duplicadas: {duplicadas} | PDFs: {pdfs_generados} | Errores: {errores}"
+    return {
+        "nuevas": nuevas,
+        "duplicadas": duplicadas,
+        "pdfs": pdfs_generados,
+        "errores": errores,
+        "resumen": resumen,
+    }

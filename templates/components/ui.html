@@ -1,0 +1,104 @@
+{# ============================================================
+   Macros UI Estandarizados — VetSuite Web
+   ============================================================ #}
+
+{% macro header(titulo, subtitulo="", badges=[]) %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div>
+        <h2 class="page-title mb-0">{{ titulo }}</h2>
+        {% if subtitulo %}
+        <div class="text-muted small">{{ subtitulo }}</div>
+        {% endif %}
+    </div>
+    {% if badges %}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        {% for b in badges %}
+        <span class="badge {{ b.clase or 'bg-secondary' }}" {% if b.id %}id="{{ b.id }}"{% endif %}>
+            {{ b.texto }}
+        </span>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endmacro %}
+
+{% macro boton(texto, icono="", clase="btn-outline-primary", tipo="button", id="", onclick="", href="", disabled=False) %}
+{% if href %}
+<a href="{{ href }}" class="btn btn-sm {{ clase }}" {% if id %}id="{{ id }}"{% endif %} {% if target %}target="{{ target }}"{% endif %}>
+    {% if icono %}<i class="ti {{ icono }}"></i>{% endif %}
+    <span>{{ texto }}</span>
+</a>
+{% else %}
+<button type="{{ tipo }}" class="btn btn-sm {{ clase }}" {% if id %}id="{{ id }}"{% endif %} {% if onclick %}onclick="{{ onclick }}"{% endif %}>
+    {% if icono %}<i class="ti {{ icono }}"></i>{% endif %}
+    <span>{{ texto }}</span>
+</button>
+{% endif %}
+{% endmacro %}
+
+
+{# Menú "... Más" estandarizado #}
+{% macro menu_mas(items, label="Más") %}
+<details class="vet-menu-mas">
+    <summary class="btn btn-sm btn-outline-secondary">
+        <i class="ti ti-dots"></i>
+        <span>{{ label }}</span>
+    </summary>
+    <div class="vet-menu-lista">
+        {% for it in items %}
+            {% if it.separador %}
+                <div class="vet-menu-sep"></div>
+            {% elif it.href %}
+                <a href="{{ it.href }}" class="vet-menu-item {{ it.clase or '' }}" {% if it.target %}target="{{ it.target }}"{% endif %}>
+                    {% if it.icono %}<i class="ti {{ it.icono }}"></i>{% endif %}
+                    <span>{{ it.texto }}</span>
+                </a>
+            {% else %}
+                <button type="button" class="vet-menu-item {{ it.clase or '' }}" {% if it.id %}id="{{ it.id }}"{% endif %} {% if it.onclick %}onclick="{{ it.onclick }}"{% endif %}>
+                    {% if it.icono %}<i class="ti {{ it.icono }}"></i>{% endif %}
+                    <span>{{ it.texto }}</span>
+                </button>
+            {% endif %}
+        {% endfor %}
+    </div>
+</details>
+{% endmacro %}
+
+
+{# Modal único estandarizado #}
+{% macro modal(id, titulo, tamano="md", footer="") %}
+<dialog id="{{ id }}" class="vet-modal vet-modal-{{ tamano }}">
+    <div class="modal-header">
+        <h5 class="modal-title" id="{{ id }}-titulo">{{ titulo }}</h5>
+        <button type="button" class="btn-close" aria-label="Cerrar" onclick="VetUI.cerrarModal('{{ id }}')"></button>
+    </div>
+    <div class="modal-body" id="{{ id }}-body">
+        {{ caller() }}
+    </div>
+    {% if footer %}
+    <div class="modal-footer" id="{{ id }}-footer">
+        {{ footer | safe }}
+    </div>
+    {% endif %}
+</dialog>
+{% endmacro %}
+
+
+{# Modal de "Ver registros" (Árbol jerárquico) compartido #}
+{% macro modal_arbol(id="modal-arbol", titulo="Registros guardados", ayuda="") %}
+<dialog id="{{ id }}" class="vet-modal vet-modal-md">
+    <div class="modal-header">
+        <h5 class="modal-title">{{ titulo }}</h5>
+        <button type="button" class="btn-close" aria-label="Cerrar" onclick="VetUI.cerrarModal('{{ id }}')"></button>
+    </div>
+    <div class="modal-body">
+        {% if ayuda %}
+        <p class="text-muted small mb-2">{{ ayuda }}</p>
+        {% endif %}
+        <div id="{{ id }}-contenido"></div>
+    </div>
+    <div class="modal-footer justify-content-between">
+        <span class="small text-muted" id="{{ id }}-resumen"></span>
+    </div>
+</dialog>
+{% endmacro %}

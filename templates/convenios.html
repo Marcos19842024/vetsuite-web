@@ -1,352 +1,241 @@
 {% extends "base.html" %}
-{% block title %}Convenios de pago{% endblock %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Convenios de Pago — VetSuite Web{% endblock %}
+
 {% block content %}
-<!-- Header -->
-<div class="page-header mb-3">
-  <div class="row align-items-center">
-    <div class="col">
-      <h2 class="page-title">
-        Convenios de pago
-        {% if alertas %}
-          <div class="btn-list text-secondary fw-normal" style="font-size: .85rem; margin-left: .75rem;">
-            <span class="text-secondary fw-normal" style="font-size: .85rem; margin-left: .75rem;">
-              Alertas de cobranza ({{ alertas|length }}).
-            </span>
-            <div class="alerta-banner {% if alertas|selectattr('alerta.tipo','equalto','vencido')|list %}vencido{% endif %}">
-              {% for a in alertas %}
-                <div class="alerta-item" data-id="{{ a.id }}">
-                  <div>
-                    {% if a.alerta.tipo == 'vencido' %}
-                      <span class="badge-estado badge-vencido">Vencido hace {{ a.alerta.dias }} día(s)</span>
-                    {% else %}
-                      <span class="badge-estado badge-por-vencer">Vence en {{ a.alerta.dias }} día(s)</span>
-                    {% endif %}
-                    <strong class="ms-2">{{ a.propietario }}</strong>
-                    {% if a.mascota %}— {{ a.mascota }}{% endif %}
-                    <span class="text-muted ms-2">{{ a.folio }}</span>
-                    <span class="monto">Pendiente: ${{ "%.2f"|format(a.pendiente) }}</span>
-                  </div>
-                </div>
-              {% endfor %}
-            </div>
-          </div>
-        {% endif %}
-      </h2>
-    </div>
-  </div>
-</div>
+{% set total_monto = convenios | sum(attribute='monto_total') %}
+{% set total_pend = convenios | sum(attribute='pendiente') %}
+{% set badges = [
+    {"texto": convenios|length ~ " convenios", "clase": "bg-secondary"},
+    {"texto": "Pendiente: " ~ (total_pend | moneda), "clase": "bg-danger"},
+    {"texto": "Total: " ~ (total_monto | moneda), "clase": "bg-primary"},
+] %}
 
-<!-- Barra de herramientas -->
-<div class="card mb-3">
-  <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
-    <div class="btn-list">
-      <button type="button" class="btn btn-outline-secondary btn-sm"
-              onclick="abrirModalReportes()">
-        <i class="ti ti-list me-1" style="font-size: 1.15rem;"></i> Ver registros
-      </button>
-      <span class="vr mx-2"></span>
-      <a
-        href="/convenios/excel{% if filtros.estado or filtros.desde or filtros.hasta or filtros.q %}?estado={{ filtros.estado }}&desde={{ filtros.desde }}&hasta={{ filtros.hasta }}&q={{ filtros.q }}{% endif %}"
-        class="btn btn-outline-success btn-sm">
-        <i class="ti ti-file-type-xls me-1" style="font-size: 1.15rem;"></i>
-        Generar reporte
-      </a>
-    </div>
-    
-    <div class="ms-auto btn-list">
-      {% if alertas %}
-      <button class="btn btn-sm btn-outline-secondary" onclick="marcarTodasVistas()"
-              title="Marca todas las alertas como vistas (no se vuelven a mostrar hoy)">
-        <i class="ti ti-check me-1" style="font-size: 1.15rem;"></i>
-        Marcar todas como vistas ({{ alertas|length }})
-      </button>
-      <span class="vr mx-2"></span>
-      {% endif %}
-      <a href="/convenios/nuevo" class="btn btn-outline-primary btn-sm">
-        + Nuevo convenio
-      </a>
-    </div>
-  </div>
-</div>
+{{ ui.header("Convenios de Pago", "Pagarés, planes de abono, control de vencimientos y seguimiento", badges) }}
 
-<!-- Filtros -->
-<div class="card mb-3">
-  <div class="card-body py-2">
-    <form method="get" action="/convenios" class="row g-2 align-items-end" id="form-filtros">
-      <input type="hidden" name="q" id="filtro-q-hidden" value="{{ filtros.q }}">
-      <div class="col-md-2">
-        <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Desde</label>
-        <input type="date" name="desde" class="form-control form-control-sm"
-          value="{{ filtros.desde }}" title="Desde" onchange="this.form.submit()">
-      </div>
-
-      <div class="col-md-2">
-        <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Hasta</label>
-        <input type="date" name="hasta" class="form-control form-control-sm"
-          value="{{ filtros.hasta }}" title="Hasta" onchange="this.form.submit()">
-      </div>
-      
-      <div class="col-md-2">
-        <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Estado</label>
-        <select name="estado" class="form-select form-select-sm" onchange="this.form.submit()">
-          <option value="">Todos los estados</option>
-          <option value="borrador"  {% if filtros.estado == 'borrador' %}selected{% endif %}>Borrador</option>
-          <option value="impreso"   {% if filtros.estado == 'impreso' %}selected{% endif %}>Impreso</option>
-          <option value="firmado"   {% if filtros.estado == 'firmado' %}selected{% endif %}>Firmado</option>
-          <option value="pagado"    {% if filtros.estado == 'pagado' %}selected{% endif %}>Pagado</option>
-          <option value="cancelado" {% if filtros.estado == 'cancelado' %}selected{% endif %}>Cancelado</option>
-        </select>
-      </div>
-
-      <div class="col-auto ms-auto">
-        <div class="ms-auto btn-list">
-          <input type="text" id="buscar-texto" class="form-control form-control-sm"
-            placeholder="Buscar cliente, mascota, folio..."
-            style="width: 260px;"
-            value="{{ filtros.q }}">
-          <a href="/convenios" class="btn btn-outline-secondary btn-sm">Limpiar</a>
-        </div>
-      </div>
-    </form>
-  </div>
-</div>
-
-<div class="card">
-  <div class="card-body p-0">
-    <table class="table table-hover tabla-conv mb-0">
-      <thead class="table-light">
-        <tr>
-          <th>Folio</th>
-          <th>Fecha</th>
-          <th>Cliente</th>
-          <th>Mascota / NHC</th>
-          <th class="monto">Total</th>
-          <th class="monto">Pagado</th>
-          <th class="monto">Pendiente</th>
-          <th>Vence</th>
-          <th>Estado</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for c in convenios %}
-        <tr data-id="{{ c.id }}" style="cursor: pointer;">
-          <td><strong>{{ c.folio or '—' }}</strong></td>
-          <td>{{ c.fecha }}</td>
-          <td>
-            {{ c.propietario }}
-            {% if c.telefono %}<br><small class="text-muted">{{ c.telefono }}</small>{% endif %}
-          </td>
-          <td>
-            {{ c.mascota }}
-            {% if c.nhc %} <small class="text-muted">({{ c.nhc }})</small>{% endif %}
-          </td>
-          <td class="monto">${{ "%.2f"|format(c.monto_total) }}</td>
-          <td class="monto">${{ "%.2f"|format(c.pagado) }}</td>
-          <td class="monto">${{ "%.2f"|format(c.pendiente) }}</td>
-          <td class="{% if c.alerta %}{% if c.alerta.tipo == 'vencido' %}celda-vencida{% else %}celda-por-vencer{% endif %}{% endif %}">
-            {{ c.fecha_vencimiento or '—' }}
-            {% if c.alerta %}
-              <br><small>
-                {% if c.alerta.tipo == 'vencido' %}
-                  ({{ c.alerta.dias }}d de atraso)
-                {% else %}
-                  (en {{ c.alerta.dias }}d)
-                {% endif %}
-              </small>
+{# Alertas de vencidos o por vencer #}
+{% if alertas %}
+<div class="alert alert-warning py-2 px-3 small mb-2">
+    <div class="fw-bold mb-1"><i class="ti ti-alert-triangle me-1"></i>Convenios vencidos o próximos a vencer:</div>
+    {% for a in alertas %}
+    <div class="d-flex justify-content-between align-items-center py-1 border-top">
+        <span>
+            <strong>{{ a.folio }}</strong> — {{ a.propietario }} ({{ a.mascota }}) · Saldo: <strong>{{ a.pendiente | moneda }}</strong>
+            {% if a.alerta.tipo == 'vencido' %}
+            <span class="badge bg-danger ms-1">Vencido hace {{ a.alerta.dias }} d</span>
+            {% else %}
+            <span class="badge bg-warning ms-1">Vence en {{ a.alerta.dias }} d</span>
             {% endif %}
-          </td>
-          <td>
-            <span class="badge-estado badge-{{ c.estado }}">{{ c.estado }}</span>
-          </td>
-        </tr>
-        {% else %}
-        <tr>
-          <td colspan="10" class="text-center text-muted py-4">
-            No hay convenios registrados.
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+        </span>
+        <div class="d-flex gap-1">
+            <a href="/convenios/{{ a.id }}/editar" class="btn btn-sm btn-outline-primary">Ver</a>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="marcarAlertaVista({{ a.id }}, this)">Ocultar hoy</button>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+{# Toolbar principal estandarizado #}
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Nuevo convenio", "ti-plus", "btn-outline-primary", href="/convenios/nuevo") }}
+    </div>
+
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success",
+            href="/convenios/excel?estado=" ~ filtros.estado ~ "&desde=" ~ filtros.desde ~ "&hasta=" ~ filtros.hasta ~ "&q=" ~ filtros.q) }}
+        
+        {{ ui.boton("Ver registros", "ti-folders", "btn-outline-secondary", onclick="abrirArbolConvenios()") }}
+
+        {% set items_mas = [
+            {"texto": "Ir a Recordatorios (Convenios)", "icono": "ti-brand-whatsapp", "href": "/recordatorios"},
+            {"texto": "Cruzar con Cuentas por Cobrar", "icono": "ti-arrows-exchange", "onclick": "cruzarConCpc()"},
+        ] %}
+        {{ ui.menu_mas(items_mas) }}
+    </div>
 </div>
 
-<dialog id="modal-reportes" style="max-width: 720px; width: 92vw;">
-  <div class="modal-content">
-    <div class="modal-header">
-      <h5 class="modal-title">
-        <i class="ti ti-list me-1" style="font-size: 1.15rem;"></i>
-        Convenios por período
-      </h5>
-      <button type="button" class="btn-close btn-sm"
-              onclick="document.getElementById('modal-reportes').close()"></button>
+{# Filtros unificados #}
+<form method="get" action="/convenios" class="vet-filtros">
+    <div class="vet-filtro-item">
+        <label>Estado</label>
+        <select name="estado" class="form-select form-select-sm">
+            <option value="">Todos</option>
+            {% for est in ["borrador", "impreso", "firmado", "pagado", "cancelado"] %}
+            <option value="{{ est }}" {% if filtros.estado == est %}selected{% endif %}>{{ est | capitalize }}</option>
+            {% endfor %}
+        </select>
     </div>
-    <div class="modal-body" style="max-height: 70vh; overflow: auto;">
-      <div id="arbol-reportes">
-        <p class="text-muted small mb-2">
-          Clic en un <strong>estado</strong> para filtrar el listado
-          por ese mes y estado.
-        </p>
-        <div class="text-muted text-center py-4">Cargando...</div>
-      </div>
+    <div class="vet-filtro-item">
+        <label>Desde</label>
+        <input type="date" name="desde" value="{{ filtros.desde }}" class="form-control form-control-sm">
     </div>
-    <div class="modal-footer">
-      <span class="text-muted small me-auto" id="arbol-resumen"></span>
+    <div class="vet-filtro-item">
+        <label>Hasta</label>
+        <input type="date" name="hasta" value="{{ filtros.hasta }}" class="form-control form-control-sm">
     </div>
-  </div>
-</dialog>
+    <div class="vet-filtro-item">
+        <label>Búsqueda rápida</label>
+        <input type="text" id="buscador-convenios" name="q" value="{{ filtros.q }}" placeholder="Folio, propietario, mascota, NHC..." class="form-control form-control-sm" style="width: 230px;">
+    </div>
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Filtrar", "ti-filter", "btn-outline-primary", tipo="submit") }}
+        {% if filtros.estado or filtros.desde or filtros.hasta or filtros.q %}
+        {{ ui.boton("Limpiar", "ti-x", "btn-outline-secondary", href="/convenios") }}
+        {% endif %}
+    </div>
+</form>
+
+{# Tabla principal #}
+<div class="card tabla-full">
+    <div class="vet-tabla-wrap">
+        {% set hay_borradores = convenios | selectattr('estado', 'equalto', 'borrador') | rejectattr('tiene_efectuados') | list | length > 0 %}
+        <table class="table table-hover vet-tabla">
+            <thead>
+                <tr>
+                    <th>Folio</th>
+                    <th>Fecha</th>
+                    <th>Propietario</th>
+                    <th>Mascota / NHC</th>
+                    <th class="text-end">Total</th>
+                    <th class="text-end">Pagado</th>
+                    <th class="text-end">Pendiente</th>
+                    <th>Vencimiento</th>
+                    <th>Estado</th>
+                    {% if hay_borradores %}<th class="text-end">Acciones</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody id="tbody-convenios">
+                {% for c in convenios %}
+                    <tr data-id="{{ c.id }}" style="cursor: pointer;"
+                        data-busqueda="{{ c.folio }} {{ c.fecha }} {{ c.propietario }} {{ c.mascota }} {{ c.nhc }} {{ c.telefono }} {{ c.estado }}">
+                        <td class="fw-semibold text-nowrap">{{ c.folio }}</td>
+                        <td class="text-nowrap">{{ c.fecha }}</td>
+                        <td>
+                            <div>{{ c.propietario }}</div>
+                            {% if c.telefono %}<div class="text-muted small">{{ c.telefono }}</div>{% endif %}
+                        </td>
+                        <td>
+                            <div>{{ c.mascota }}</div>
+                            {% if c.nhc %}<div class="text-muted small">NHC: {{ c.nhc }}</div>{% endif %}
+                        </td>
+                        <td class="monto">{{ c.monto_total | moneda }}</td>
+                        <td class="monto text-success">{{ c.pagado | moneda }}</td>
+                        <td class="monto fw-semibold {{ 'text-danger' if c.pendiente > 0.01 else 'text-muted' }}">{{ c.pendiente | moneda }}</td>
+                        <td class="text-nowrap">
+                            <div>{{ c.fecha_vencimiento or "—" }}</div>
+                            {% if c.alerta %}
+                                {% if c.alerta.tipo == 'vencido' %}
+                                    <span class="chip-estado chip-vencido">Vencido ({{ c.alerta.dias }}d)</span>
+                                {% else %}
+                                    <span class="chip-estado chip-por-vencer">Vence en {{ c.alerta.dias }}d</span>
+                                {% endif %}
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="chip-estado chip-{{ c.estado }}">{{ c.estado | capitalize }}</span>
+                            <div class="text-muted small">{{ c.n_pagados }}/{{ c.n_pagos }} pagos</div>
+                        </td>
+                        {% if hay_borradores %}
+                            <td class="text-end text-nowrap">
+                                {% if c.estado == 'borrador' and not c.tiene_efectuados %}
+                                <button type="button" class="btn btn-sm btn-outline-danger" title="Eliminar borrador" onclick="eliminarConvenio({{ c.id }})"><i class="ti ti-trash"></i></button>
+                                {% endif %}
+                            </td>
+                        {% endif %}
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="{{ 10 if hay_borradores else 9 }}" class="text-center text-muted py-4">No hay convenios registrados con los filtros actuales.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="4" class="text-end">TOTALES ({{ convenios|length }} convenios):</td>
+                    <td class="monto">{{ total_monto | moneda }}</td>
+                    <td class="monto text-success">{{ (convenios | sum(attribute='pagado')) | moneda }}</td>
+                    <td class="monto text-danger">{{ total_pend | moneda }}</td>
+                    <td colspan="{{ 3 if hay_borradores else 2 }}"></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</div>
+
+{{ ui.modal_arbol("modal-arbol-convenios", "Registros de Convenios por Año / Mes / Estado", "Resumen histórico de convenios registrados.") }}
 {% endblock %}
 
 {% block scripts %}
 <script>
-  const fmtMonto = (n) => '$' + Number(n || 0).toLocaleString('es-MX',
-  { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+VetUI.vincularBuscadorTabla("buscador-convenios", "tbody-convenios");
 
-  async function marcarVista(id) {
-    await fetch(`/convenios/${id}/alerta-vista`, {method: 'POST'});
-    document.querySelector(`.alerta-item[data-id="${id}"]`)?.remove();
-  }
-  async function marcarTodasVistas() {
-    const ids = [...document.querySelectorAll('.alerta-item')].map(el => el.dataset.id);
-    for (const id of ids) await fetch(`/convenios/${id}/alerta-vista`, {method: 'POST'});
-    location.reload();
-  }
-
-  // Doble clic en fila → editar
-  document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('.tabla-conv tbody tr[data-id]').forEach(tr => {
-      tr.addEventListener('dblclick', () => {
-        window.location.href = `/convenios/${tr.dataset.id}/editar`;
-      });
+function abrirArbolConvenios() {
+    VetUI.abrirModal("modal-arbol-convenios");
+    VetUI.renderizarArbol({
+        url: "/convenios/arbol",
+        contenedorId: "modal-arbol-convenios-contenido",
+        resumenId: "modal-arbol-convenios-resumen",
+        renderHoja: (ruta, nodo, fmtTot) => {
+            if (ruta.length === 3) {
+                const [anio, mes, est] = ruta;
+                const ultimoDia = String(new Date(parseInt(anio, 10), parseInt(mes, 10), 0).getDate()).padStart(2, "0");
+                const a = document.createElement("a");
+                a.className = "nodo-hoja d-flex justify-content-between";
+                a.href = `/convenios?estado=${encodeURIComponent(est)}&desde=${anio}-${mes}-01&hasta=${anio}-${mes}-${ultimoDia}`;
+                a.innerHTML = `<span class="text-capitalize">${VetUI.escapeHtml(est)}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
+                return a;
+            }
+            return null;
+        }
     });
-  });
+}
 
-  // Filtro client-side por texto (sobre las filas ya cargadas)
-  function aplicarFiltroTexto() {
-    const q = (document.getElementById('buscar-texto').value || '').toLowerCase().trim();
-    document.querySelectorAll('.tabla-conv tbody tr[data-id]').forEach(tr => {
-      const txt = tr.textContent.toLowerCase();
-      tr.style.display = (!q || txt.includes(q)) ? '' : 'none';
-    });
-  }
-
-  document.addEventListener('DOMContentLoaded', () => {
-    const inp = document.getElementById('buscar-texto');
-    if (inp) {
-      let t = null;
-      inp.addEventListener('input', () => {
-        clearTimeout(t);
-        t = setTimeout(aplicarFiltroTexto, 150);
-      });
-      if (inp.value) aplicarFiltroTexto();
+async function marcarAlertaVista(cid, btn) {
+    try {
+        await VetUI.api(`/convenios/${cid}/alerta-vista`, { method: "POST" }, btn);
+        btn.closest(".border-top")?.remove();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
     }
-  });
+}
 
-  // ============================================================
-// Modal de Reportes (árbol Año → Mes → Estado)
-// ============================================================
-const MESES_ES_REP = ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
-                      'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-const ESTADOS_CONV = ['borrador','impreso','firmado','pagado','cancelado'];
-const ETIQUETA_ESTADO_CONV = {
-  borrador:  'Borrador',
-  impreso:   'Impreso',
-  firmado:   'Firmado',
-  pagado:    'Pagado',
-  cancelado: 'Cancelado',
-};
-
-async function abrirModalReportes() {
-  const modal = document.getElementById('modal-reportes');
-  const cont  = document.getElementById('arbol-reportes');
-  const resumen = document.getElementById('arbol-resumen');
-
-  modal.showModal();
-  cont.innerHTML = '<div class="text-muted text-center py-4">Cargando...</div>';
-  resumen.textContent = '';
-
-  try {
-    const resp = await fetch('/convenios/arbol', { cache: 'no-store' });
-    const data = await resp.json();
-    const anios = Object.keys(data).filter(k => k !== '_total');
-
-    if (anios.length === 0) {
-      cont.innerHTML = '<div class="text-muted text-center py-4">No hay convenios aún.</div>';
-      return;
+async function eliminarConvenio(cid) {
+    if (!confirm("¿Eliminar este convenio en borrador?")) return;
+    try {
+        await VetUI.api(`/convenios/${cid}/eliminar`, { method: "POST" });
+        VetUI.toast("Convenio eliminado", "ok");
+        setTimeout(() => location.reload(), 600);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
     }
-
-    cont.innerHTML = '';
-    const ul = document.createElement('ul');
-    ul.className = 'arbol-reportes';
-    anios.sort().reverse().forEach(a => ul.appendChild(nodoAnioConv(a, data[a])));
-    cont.appendChild(ul);
-
-    const tg = data._total || { n: 0, total: 0 };
-    resumen.textContent = `Total general: ${tg.n} convenios · $${fmtMonto(tg.total)}`;
-  } catch (e) {
-    cont.innerHTML = `<div class="text-danger text-center py-4">Error: ${e.message}</div>`;
-  }
 }
 
-function nodoAnioConv(anio, meses) {
-  const li = document.createElement('li');
-  const det = document.createElement('details');
-  const sum = document.createElement('summary');
-  const t = meses._total || { n: 0, total: 0 };
-  sum.innerHTML = `<strong>📅 ${anio}</strong>
-    <span class="text-muted small ms-2">${t.n} conv. · $${fmtMonto(t.total)}</span>`;
-  det.appendChild(sum);
-
-  const ul = document.createElement('ul');
-  Object.keys(meses).filter(k => k !== '_total').sort().reverse()
-    .forEach(m => ul.appendChild(nodoMesConv(anio, m, meses[m])));
-  det.appendChild(ul);
-  li.appendChild(det);
-  return li;
+async function cruzarConCpc() {
+    VetUI.cerrarMenusMas();
+    try {
+        const res = await VetUI.api("/cuentas_por_cobrar/reverificar-convenios", { method: "POST" });
+        VetUI.toast(`Cruce CPC listo: ${res.marcados} marcados, ${res.desmarcados} desmarcados`, "ok");
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
 }
 
-function nodoMesConv(anio, mes, estados) {
-  const li = document.createElement('li');
-  const det = document.createElement('details');
-  const sum = document.createElement('summary');
-  const t = estados._total || { n: 0, total: 0 };
-  const nombreMes = MESES_ES_REP[parseInt(mes, 10) - 1] || mes;
-  sum.innerHTML = `<strong>📆 ${nombreMes} ${anio}</strong>
-    <span class="text-muted small ms-2">${t.n} conv. · $${fmtMonto(t.total)}</span>`;
-  det.appendChild(sum);
+const tbodyConvEl = document.getElementById("tbody-convenios");
 
-  const ul = document.createElement('ul');
-  // Mostrar todos los estados aunque estén vacíos (consistencia con Egresos PUE/PPD)
-  ESTADOS_CONV.forEach(est => {
-    if (estados[est]) ul.appendChild(nodoEstadoConv(anio, mes, est, estados[est]));
-  });
-  det.appendChild(ul);
-  li.appendChild(det);
-  return li;
-}
+tbodyConvEl?.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr || e.target.closest("a, button")) return;
+    tbodyConvEl.querySelectorAll("tr.table-primary").forEach((r) => r.classList.remove("table-primary"));
+    tr.classList.add("table-primary");
+});
 
-function nodoEstadoConv(anio, mes, estado, info) {
-  const li = document.createElement('li');
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'nodo-sucursal-btn';
-  btn.innerHTML = `<strong>${ETIQUETA_ESTADO_CONV[estado] || estado}</strong>
-    <span class="text-muted small ms-2">${info.n} · $${fmtMonto(info.total)}</span>`;
-  btn.title = `Filtrar listado: ${ETIQUETA_ESTADO_CONV[estado] || estado} en ${MESES_ES_REP[parseInt(mes, 10) - 1]} ${anio}`;
-  btn.addEventListener('click', () => {
-    document.getElementById('modal-reportes').close();
-    const mm = String(mes).padStart(2, '0');
-    const ultimoDia = new Date(parseInt(anio, 10), parseInt(mes, 10), 0).getDate();
-    const desde = `${anio}-${mm}-01`;
-    const hasta = `${anio}-${mm}-${String(ultimoDia).padStart(2, '0')}`;
-    const params = new URLSearchParams({ estado, desde, hasta, q: '' });
-    window.location.href = `/convenios?${params.toString()}`;
-  });
-  li.appendChild(btn);
-  return li;
-}
-
-// Exponer para los onclick del HTML
-window.abrirModalReportes = abrirModalReportes;
+tbodyConvEl?.addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr || e.target.closest("a, button")) return;
+    window.location.href = `/convenios/${tr.dataset.id}/editar`;
+});
 </script>
 {% endblock %}

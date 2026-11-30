@@ -1,69 +1,33 @@
-# core/cuentas_por_cobrar/cruce_convenios.py
-"""
-Cruce entre Cuentas por Cobrar y Convenios de Pago.
-
-- Un cliente de CPC "tiene convenio" si existe un convenio en estado
-  'firmado' o 'impreso' cuyo propietario, normalizado, coincide con
-  el nombre del cliente de CPC.
-- La comparación es por nombre normalizado (mayúsculas, sin acentos,
-  sin puntos, colapsando espacios).
-"""
-
+# -*- coding: utf-8 -*-
+"""Cruce optimizado entre Cuentas por Cobrar y Convenios de Pago."""
 from __future__ import annotations
 import sqlite3
-
 from core.cuentas_por_cobrar.calculos import normalizar_nombre
-
 
 ESTADOS_ACTIVOS = ("firmado", "impreso")
 
 
-def _normalizar(s: str) -> str:
-    """Reutiliza el normalizador de calculos (mismo criterio en todo el módulo)."""
-    return normalizar_nombre(s)
+def _mapa_convenios_activos(conn: sqlite3.Connection) -> dict[str, dict]:
+    rows = conn.execute(
+        "SELECT id, folio, propietario, estado FROM convenios WHERE estado IN (?, ?)",
+        ESTADOS_ACTIVOS,
+    ).fetchall()
+    mapa: dict[str, dict] = {}
+    for r in rows:
+        clave = normalizar_nombre(r["propietario"] or "")
+        if clave and clave not in mapa:
+            mapa[clave] = dict(r)
+    return mapa
 
 
 def buscar_convenio_activo(conn: sqlite3.Connection, nombre_cliente: str) -> dict | None:
-    """
-    Devuelve el primer convenio activo cuyo propietario coincide con
-    `nombre_cliente` (normalizado), o None si no hay.
-    """
-    objetivo = _normalizar(nombre_cliente)
+    objetivo = normalizar_nombre(nombre_cliente)
     if not objetivo:
         return None
-
-    rows = conn.execute(
-        """SELECT id, folio, propietario, estado
-           FROM convenios
-           WHERE estado IN (?, ?)""",
-        ESTADOS_ACTIVOS,
-    ).fetchall()
-
-    for r in rows:
-        if _normalizar(r["propietario"] or "") == objetivo:
-            return dict(r)
-    return None
+    return _mapa_convenios_activos(conn).get(objetivo)
 
 
-def cruzar_cliente(conn: sqlite3.Connection, cpc_cliente_id: int) -> dict | None:
-    """
-    Cruza un cliente puntual y actualiza su fila en cpc_clientes.
-    Devuelve el convenio encontrado (dict) o None.
-    No hace commit: lo deja al caller.
-    """
-    row = conn.execute(
-        "SELECT id, nombre, es_institucional FROM cpc_clientes WHERE id = ?",
-        (cpc_cliente_id,),
-    ).fetchone()
-    if not row:
-        return None
-
-    # Los institucionales no se cruzan (no aplica cobranza por esta vía)
-    if row["es_institucional"]:
-        return None
-
-    conv = buscar_convenio_activo(conn, row["nombre"])
-
+def _aplicar_cruce(conn: sqlite3.Connection, cpc_cliente_id: int, conv: dict | None) -> None:
     if conv:
         conn.execute(
             """UPDATE cpc_clientes
@@ -76,46 +40,43 @@ def cruzar_cliente(conn: sqlite3.Connection, cpc_cliente_id: int) -> dict | None
                WHERE id = ?""",
             (conv["folio"], cpc_cliente_id),
         )
-        return conv
+    else:
+        conn.execute(
+            """UPDATE cpc_clientes
+               SET es_convenio = 0,
+                   convenio_folio = '',
+                   estado = CASE WHEN estado = 'convenio' THEN 'pendiente' ELSE estado END
+               WHERE id = ?""",
+            (cpc_cliente_id,),
+        )
 
-    # Si no hay convenio activo, limpiar la marca (pudo haberse cancelado)
-    conn.execute(
-        """UPDATE cpc_clientes
-           SET es_convenio = 0,
-               convenio_folio = '',
-               estado = CASE
-                   WHEN estado = 'convenio' THEN 'pendiente'
-                   ELSE estado
-               END
-           WHERE id = ?""",
+
+def cruzar_cliente(conn: sqlite3.Connection, cpc_cliente_id: int) -> dict | None:
+    row = conn.execute(
+        "SELECT id, nombre, es_institucional FROM cpc_clientes WHERE id = ?",
         (cpc_cliente_id,),
-    )
-    return None
+    ).fetchone()
+    if not row or row["es_institucional"]:
+        return None
+
+    conv = buscar_convenio_activo(conn, row["nombre"])
+    _aplicar_cruce(conn, cpc_cliente_id, conv)
+    return conv
 
 
 def cruzar_todos(conn: sqlite3.Connection) -> dict:
-    """
-    Cruza todos los clientes de CPC que no sean institucionales.
-    Devuelve un resumen: {marcados, desmarcados}.
-    Hace commit al final.
-    """
+    mapa_conv = _mapa_convenios_activos(conn)
     rows = conn.execute(
-        "SELECT id FROM cpc_clientes WHERE es_institucional = 0"
+        "SELECT id, nombre, es_convenio FROM cpc_clientes WHERE es_institucional = 0"
     ).fetchall()
 
-    marcados = 0
-    desmarcados = 0
-
+    marcados = desmarcados = 0
     for r in rows:
-        antes = conn.execute(
-            "SELECT es_convenio FROM cpc_clientes WHERE id = ?", (r["id"],)
-        ).fetchone()["es_convenio"]
-
-        conv = cruzar_cliente(conn, r["id"])
-
-        if conv and not antes:
+        conv = mapa_conv.get(normalizar_nombre(r["nombre"] or ""))
+        _aplicar_cruce(conn, r["id"], conv)
+        if conv and not r["es_convenio"]:
             marcados += 1
-        elif not conv and antes:
+        elif not conv and r["es_convenio"]:
             desmarcados += 1
 
     conn.commit()

@@ -1,858 +1,388 @@
 {% extends "base.html" %}
-{% block title %}Servicios Externos{% endblock %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Servicios Externos — VetSuite Web{% endblock %}
+
 {% block content %}
-<!-- Header -->
-<div class="page-header mb-3">
-  <div class="row align-items-center">
-    <div class="col">
-      <h2 class="page-title">
-        Servicios Externos
-        <span class="text-secondary fw-normal" style="font-size: .85rem; margin-left: .75rem;">
-          Sem <span id="f-semana-rango">—</span>
-        </span>
-        <span id="badge-semana-estado" class="badge" style="font-size: .85rem; margin-left: .75rem;"></span>
-      </h2>
+{% set badges = [
+    {"texto": "Pendiente: $0.00", "clase": "bg-danger", "id": "badge-pendiente"},
+    {"texto": "Pagado: $0.00", "clase": "bg-success", "id": "badge-pagado"},
+    {"texto": "Total: $0.00", "clase": "bg-dark", "id": "badge-total"},
+] %}
+
+{{ ui.header("Servicios Externos", "Control semanal de incineración, estudios y servicios externos", badges) }}
+
+{# Barra de herramientas y navegación semanal #}
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cambiarSemana(-1)" title="Semana anterior">
+            <i class="ti ti-chevron-left"></i>
+        </button>
+        <span class="badge bg-secondary px-2 py-1" id="etiqueta-semana">Cargando...</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cambiarSemana(1)" title="Semana siguiente">
+            <i class="ti ti-chevron-right"></i>
+        </button>
+        <span class="badge bg-success" id="badge-estado-semana">Abierta</span>
+        {{ ui.boton("Nuevo registro", "ti-plus", "btn-outline-primary", id="btn-nuevo", onclick="abrirModalServicio()") }}
     </div>
-  </div>
+
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Ver registros", "ti-folders", "btn-outline-secondary", onclick="abrirArbolServicios()") }}
+        {% set items_mas = [
+            {"texto": "Cerrar semana", "icono": "ti-lock", "id": "menu-cerrar-sem", "onclick": "cerrarSemana()"},
+            {"texto": "Reabrir semana", "icono": "ti-lock-open", "id": "menu-reabrir-sem", "onclick": "reabrirSemana()"},
+            {"separador": True},
+            {"texto": "Agregar concepto", "icono": "ti-tag", "onclick": "VetUI.abrirModal('modal-concepto')"},
+        ] %}
+        {{ ui.menu_mas(items_mas) }}
+    </div>
 </div>
 
-<!-- Barra de herramientas -->
-<div class="card mb-3">
-  <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
-    <div class="btn-list">
-      {# Cerrar semana (solo si abierta) #}
-      <button type="button" class="btn btn-sm btn-outline-primary" id="btn-cerrar-semana">
-        🔒 Cerrar semana
-      </button>
-      {# Reabrir semana (solo si cerrada) #}
-      <button type="button" class="btn btn-sm btn-outline-primary" id="btn-reabrir-semana" style="display:none;">
-        🔓 Reabrir semana
-      </button>
-      <button
-        type="button" class="btn btn-outline-secondary btn-sm"
-        onclick="abrirModalReportes()">
-        <i class="ti ti-list me-1" style="font-size: 1.15rem;"></i> Ver registros
-      </button>
-    </div>
-
-    <div class="ms-auto btn-list">
-      <button type="button" class="btn btn-outline-primary btn-sm" id="btn-nuevo">
-        + Nuevo servicio
-      </button>
-    </div>
-  </div>
-</div>
-
-<!-- Filtros -->
-<div class="card mb-3">
-  <div class="card-body py-2">
-    <div class="row g-2 align-items-end">
-      <div class="col-md-2">
-        <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Concepto</label>
-        <select id="f-concepto" class="form-select form-select-sm">
-          <option value="">Todos</option>
-          {% for c in cfg.conceptos %}
-          <option value="{{ c }}">{{ c }}</option>
-          {% endfor %}
+{# Filtros rápidos #}
+<div class="vet-filtros">
+    <div class="vet-filtro-item">
+        <label>Concepto</label>
+        <select id="filtro-concepto" class="form-select form-select-sm" onchange="renderizarTabla()">
+            <option value="">Todos</option>
+            {% for c in cfg.conceptos %}
+            <option value="{{ c }}">{{ c }}</option>
+            {% endfor %}
         </select>
-      </div>
-
-      <div class="col-md-2">
-        <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Estado</label>
-        <select id="f-estado" class="form-select form-select-sm">
-          <option value="">Todos</option>
-          <option value="pendiente">Pendientes</option>
-          <option value="pagado">Pagados</option>
+    </div>
+    <div class="vet-filtro-item">
+        <label>Estado</label>
+        <select id="filtro-estado" class="form-select form-select-sm" onchange="renderizarTabla()">
+            <option value="">Todos</option>
+            <option value="pendiente">Pendiente</option>
+            <option value="pagado">Pagado</option>
         </select>
-      </div>
-
-      <div class="col-md-2">
-        <div class="d-flex align-items-center gap-2">
-          <button type="button" class="btn btn-sm btn-ghost-secondary" id="btn-semana-prev">
-            <i class="ti ti-arrow-left" style="font-size: 1.15rem;"></i>
-          </button>
-          <input type="week" id="f-semana" class="form-control form-control-sm"
-                style="width:180px">
-          <button type="button" class="btn btn-sm btn-ghost-secondary" id="btn-semana-next">
-            <i class="ti ti-arrow-right" style="font-size: 1.15rem;"></i>
-          </button>
-        </div>
-      </div>
-
-      <div class="col-auto ms-auto">
-        <button class="btn btn-outline-secondary btn-sm" id="btn-limpiar">Limpiar</button>
-      </div>
     </div>
-  </div>
+    <div class="vet-filtro-item">
+        <label>Búsqueda rápida</label>
+        <input type="text" id="buscador-servicios" placeholder="Cliente, mascota, notas..." class="form-control form-control-sm" style="width: 220px;" oninput="renderizarTabla()">
+    </div>
 </div>
 
-<!-- Tabla -->
-<div class="card">
-  <div class="tabla-scroll">
-    <table class="table table-vcenter table-sm table-hover card-table table-striped">
-      <thead>
-        <tr>
-          <th>Concepto</th>
-          <th>Fecha</th>
-          <th>Cliente</th>
-          <th>Mascota</th>
-          <th>Recup.</th>
-          <th>Entrega</th>
-          <th class="text-end">Total</th>
-          <th>Pago</th>
-          <th>Tipo pago</th>
-          <th>Estado</th>
-        </tr>
-      </thead>
-      <tbody id="tbody">
-        <tr><td colspan="10" class="text-center text-muted py-3">Cargando…</td></tr>
-      </tbody>
-      <tfoot>
-        <tr class="fw-bold">
-          <td class="text-start">Totales</td>
-          <td></td>
-          <td class="text-center">
-            <span id="tf-n">0</span> registros
-          </td>
-          <td></td>
-          <td></td>
-          <td></td>
-          <td class="text-end" id="tf-total">$0.00</td>
-          <td></td>
-          <td class="text-end text-danger" id="tf-pendiente">$0.00</td>
-          <td class="text-end text-success" id="tf-pagado">$0.00</td>
-        </tr>
-      </tfoot>
-    </table>
-  </div>
+{# Tabla principal #}
+<div class="card tabla-full">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Concepto</th>
+                    <th>Cliente</th>
+                    <th>Mascota</th>
+                    <th>Recuperación</th>
+                    <th>Entrega</th>
+                    <th class="text-end">Total</th>
+                    <th>Estado / Pago</th>
+                    <th>Notas</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody id="tbody-servicios"></tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="6" class="text-end">TOTAL SEMANA (<span id="tfoot-n">0</span> registros):</td>
+                    <td class="monto" id="tfoot-total">$0.00</td>
+                    <td colspan="3"></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
 </div>
 
-<!-- Modal alta/edición -->
-<dialog id="modal-serv" class="modal-propio">
-  <form method="dialog" id="form-serv">
-    <input type="hidden" id="m-id" value="0">
-    <div class="modal-header">
-      <h5 class="modal-title" id="m-titulo">Nuevo servicio externo</h5>
-      <button type="button" class="btn-close" id="m-cerrar-x" aria-label="Cerrar"></button>
-    </div>
-    <div class="modal-body">
-      <div class="row g-3">
-        <div class="col-md-6">
-          <label class="form-label">Concepto *</label>
-          <div class="input-group input-group-sm">
-            <select id="m-concepto" class="form-select" required></select>
-            <button type="button" class="btn btn-outline-secondary"
-                    id="btn-add-concepto" title="Agregar concepto">+</button>
-          </div>
+{# Modal: Crear / Editar servicio #}
+{% call ui.modal("modal-servicio", "Registro de servicio externo", "md") %}
+    <form id="form-servicio" class="row g-2">
+        <input type="hidden" name="id" id="serv-id" value="0">
+        <div class="col-6">
+            <label class="form-label small fw-bold">Concepto *</label>
+            <select name="concepto" id="serv-concepto" required class="form-select form-select-sm">
+                {% for c in cfg.conceptos %}
+                <option value="{{ c }}">{{ c }}</option>
+                {% endfor %}
+            </select>
         </div>
-        <div class="col-md-6">
-          <label class="form-label">Fecha *</label>
-          <input type="date" id="m-fecha" class="form-control form-control-sm" required>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Fecha *</label>
+            <input type="date" name="fecha" id="serv-fecha" required class="form-control form-control-sm">
         </div>
-
-        <div class="col-md-6">
-          <label class="form-label">Cliente *</label>
-          <input type="text" id="m-cliente" class="form-control form-control-sm" required>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Cliente *</label>
+            <input type="text" name="cliente" id="serv-cliente" required class="form-control form-control-sm">
         </div>
-        <div class="col-md-6">
-          <label class="form-label">Mascota</label>
-          <input type="text" id="m-mascota" class="form-control form-control-sm">
+        <div class="col-6">
+            <label class="form-label small">Mascota</label>
+            <input type="text" name="mascota" id="serv-mascota" class="form-control form-control-sm">
         </div>
-
-        <div class="col-md-6">
-          <label class="form-label">Recuperación</label>
-          <select id="m-recuperacion" class="form-select form-select-sm">
-            <option value="">—</option>
-            <option value="Si">Si</option>
-            <option value="No">No</option>
-            <option value="N/A">N/A</option>
-          </select>
+        <div class="col-6">
+            <label class="form-label small">Recuperación</label>
+            <input type="text" name="recuperacion" id="serv-recuperacion" class="form-control form-control-sm">
         </div>
-
-        <div class="col-md-6">
-          <label class="form-label">Fecha de entrega</label>
-          <input type="date" id="m-fecha-entrega" class="form-control form-control-sm">
+        <div class="col-6">
+            <label class="form-label small">Fecha entrega</label>
+            <input type="date" name="fecha_entrega" id="serv-fecha-entrega" class="form-control form-control-sm">
         </div>
-
-        <div class="col-md-4">
-          <label class="form-label">Total *</label>
-          <input type="number" step="0.01" min="0" id="m-total"
-                 class="form-control form-control-sm" required>
+        <div class="col-4">
+            <label class="form-label small fw-bold">Total *</label>
+            <input type="number" step="0.01" name="total" id="serv-total" required class="form-control form-control-sm">
         </div>
-        <div class="col-md-4">
-          <label class="form-label">Fecha de pago</label>
-          <input type="date" id="m-fecha-pago" class="form-control form-control-sm">
-          <div class="form-text">Vacío = pendiente</div>
+        <div class="col-4">
+            <label class="form-label small">Fecha pago</label>
+            <input type="date" name="fecha_pago" id="serv-fecha-pago" class="form-control form-control-sm">
         </div>
-        <div class="col-md-4">
-          <label class="form-label">Tipo de pago</label>
-          <select id="m-tipo-pago" class="form-select form-select-sm" disabled></select>
+        <div class="col-4">
+            <label class="form-label small">Tipo pago</label>
+            <select name="tipo_pago" id="serv-tipo-pago" class="form-select form-select-sm">
+                <option value="">Pendiente</option>
+                {% for tp in cfg.tipos_pago %}
+                <option value="{{ tp }}">{{ tp }}</option>
+                {% endfor %}
+            </select>
         </div>
-
         <div class="col-12">
-          <label class="form-label">Notas</label>
-          <textarea id="m-notas" class="form-control form-control-sm" rows="2"></textarea>
+            <label class="form-label small">Notas</label>
+            <input type="text" name="notas" id="serv-notas" class="form-control form-control-sm">
         </div>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button type="button" class="btn btn-outline-danger btn-sm me-auto"
-          id="m-eliminar" style="display: none;">Eliminar</button>
-      <button type="submit" class="btn btn-outline-primary btn-sm" id="m-guardar">Guardar</button>
-    </div>
-  </form>
-</dialog>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-serv">Guardar</button>
+        </div>
+    </form>
+{% endcall %}
 
-<dialog id="modal-reportes" style="max-width: 760px; width: 92vw;">
-  <div class="modal-content">
-    <div class="modal-header">
-      <h5 class="modal-title"><i class="ti ti-list me-1" style="font-size: 1.15rem;"></i> Registros por período</h5>
-      <button type="button" class="btn-close btn-sm"
-              onclick="document.getElementById('modal-reportes').close()"></button>
-    </div>
-    <div class="modal-body" style="max-height: 70vh; overflow: auto;">
-      <div id="arbol-reportes">
-        <p class="text-muted small mb-2">
-          Clic en <strong>concepto</strong>, <strong>estado</strong> o
-          <strong>mes</strong> para ir a esa semana.
-        </p>
-        <div class="text-muted text-center py-4">Cargando...</div>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <span class="text-muted small me-auto" id="arbol-resumen"></span>
-    </div>
-  </div>
-</dialog>
+{# Modal: Marcar pagado rápido #}
+{% call ui.modal("modal-pagar-serv", "Marcar servicio como pagado", "sm") %}
+    <form id="form-pagar-serv" class="row g-2">
+        <input type="hidden" name="id" id="pagar-serv-id">
+        <div class="col-6">
+            <label class="form-label small fw-bold">Fecha de pago *</label>
+            <input type="date" name="fecha_pago" id="pagar-serv-fecha" required class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Forma de pago *</label>
+            <select name="tipo_pago" required class="form-select form-select-sm">
+                {% for tp in cfg.tipos_pago %}
+                <option value="{{ tp }}">{{ tp }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-success">Confirmar pago</button>
+        </div>
+    </form>
+{% endcall %}
 
-<script type="application/json" id="cfg-data">{{ cfg | tojson }}</script>
+{# Modal: Agregar concepto #}
+{% call ui.modal("modal-concepto", "Agregar concepto de servicio", "sm") %}
+    <form id="form-concepto" class="row g-2">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Nombre del concepto *</label>
+            <input type="text" name="valor" required placeholder="Ej. Ultrasonido" class="form-control form-control-sm">
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-primary">Agregar</button>
+        </div>
+    </form>
+{% endcall %}
+
+{{ ui.modal_arbol("modal-arbol-serv", "Histórico de Servicios Externos", "Haz clic en una semana para navegar directamente a ella.") }}
 {% endblock %}
 
 {% block scripts %}
 <script>
-(function () {
-  'use strict';
+let state = { anio: null, semana: null, filas: [], cerrada: false };
 
-  const CONFIG = JSON.parse(document.getElementById('cfg-data').textContent);
-  let FILAS = [];
-  let filaSeleccionada = null;
-  
-  // Estado global de la semana
-  let SEMANA = { anio: null, semana: null, estado: 'abierta', desde: null, hasta: null };
+async function cargarSemana(anio = null, semana = null) {
+    const qs = anio && semana ? `?anio=${anio}&semana=${semana}` : "";
+    const data = await VetUI.api(`/servicios_externos/datos${qs}`);
+    state.anio = data.semana.anio;
+    state.semana = data.semana.semana;
+    state.filas = data.filas || [];
+    state.cerrada = data.semana.estado === "cerrada";
 
-  const $ = (id) => document.getElementById(id);
-  const fmtMonto = (n) => '$' + Number(n || 0).toLocaleString('es-MX',
-    { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const fmtFecha = (s) => {
-    if (!s) return '—';
-    const [y, m, d] = s.split('-');
-    return `${d}/${m}/${y.slice(2)}`;
-  };
+    document.getElementById("etiqueta-semana").textContent = `W${String(state.semana).padStart(2, "0")} · ${data.semana.rango_legible}`;
+    const badgeEst = document.getElementById("badge-estado-semana");
+    badgeEst.textContent = state.cerrada ? "Cerrada" : "Abierta";
+    badgeEst.className = `badge ${state.cerrada ? "bg-secondary" : "bg-success"}`;
 
-  // ---------- Selects de configuración ----------
-  function llenarSelect(sel, valores, placeholder) {
-    if (!sel) return;
-    sel.innerHTML = '';
-    if (placeholder) {
-      const o = document.createElement('option');
-      o.value = ''; o.textContent = placeholder;
-      sel.appendChild(o);
-    }
-    valores.forEach(v => {
-      const o = document.createElement('option');
-      o.value = v; o.textContent = v;
-      sel.appendChild(o);
+    document.getElementById("btn-nuevo").disabled = state.cerrada;
+    document.getElementById("menu-cerrar-sem").classList.toggle("d-none", state.cerrada);
+    document.getElementById("menu-reabrir-sem").classList.toggle("d-none", !state.cerrada);
+
+    document.getElementById("badge-pendiente").textContent = `Pendiente: ${VetUI.fmtMonto(data.totales.pendiente)}`;
+    document.getElementById("badge-pagado").textContent = `Pagado: ${VetUI.fmtMonto(data.totales.pagado)}`;
+    document.getElementById("badge-total").textContent = `Total: ${VetUI.fmtMonto(data.totales.total)}`;
+    document.getElementById("tfoot-n").textContent = data.totales.n;
+    document.getElementById("tfoot-total").textContent = VetUI.fmtMonto(data.totales.total);
+
+    renderizarTabla();
+}
+
+function cambiarSemana(delta) {
+    let s = state.semana + delta;
+    let a = state.anio;
+    if (s < 1) { a -= 1; s = 52; }
+    if (s > 52) { a += 1; s = 1; }
+    cargarSemana(a, s);
+}
+
+function renderizarTabla() {
+    const fConc = document.getElementById("filtro-concepto").value;
+    const fEst = document.getElementById("filtro-estado").value;
+    const q = document.getElementById("buscador-servicios").value.trim().toLowerCase();
+    const tbody = document.getElementById("tbody-servicios");
+
+    const filtradas = state.filas.filter((r) => {
+        const pagado = Boolean((r.fecha_pago || "").trim());
+        if (fConc && r.concepto !== fConc) return false;
+        if (fEst === "pendiente" && pagado) return false;
+        if (fEst === "pagado" && !pagado) return false;
+        if (q && !`${r.cliente} ${r.mascota} ${r.concepto} ${r.notas}`.toLowerCase().includes(q)) return false;
+        return true;
     });
-  }
-
-  function refrescarSelects() {
-    const mConcepto = $('m-concepto');
-    if (mConcepto) {
-      const actual = mConcepto.value;
-      llenarSelect(mConcepto, CONFIG.conceptos, '—');
-      if (CONFIG.conceptos.includes(actual)) mConcepto.value = actual;
-    }
-    const mTipo = $('m-tipo-pago');
-    if (mTipo) {
-      const actual = mTipo.value;
-      llenarSelect(mTipo, CONFIG.tipos_pago, '—');
-      if (CONFIG.tipos_pago.includes(actual)) mTipo.value = actual;
-    }
-    const pTipo = $('p-tipo');
-    if (pTipo) {
-      const actual = pTipo.value;
-      llenarSelect(pTipo, CONFIG.tipos_pago, '—');
-      if (CONFIG.tipos_pago.includes(actual)) pTipo.value = actual;
-    }
-    const fConcepto = $('f-concepto');
-    if (fConcepto) {
-      const actual = fConcepto.value;
-      llenarSelect(fConcepto, CONFIG.conceptos, 'Todos');
-      if (CONFIG.conceptos.includes(actual)) fConcepto.value = actual;
-    }
-  }
-
-  // ---------- Filtros ----------
-  function aplicarFiltros(filas) {
-    const concepto = $('f-concepto')?.value || '';
-    const estado = $('f-estado')?.value || '';
-
-    return filas.filter(f => {
-      if (concepto && f.concepto !== concepto) return false;
-      if (estado) {
-        const pagado = !!(f.fecha_pago || '').trim();
-        if (estado === 'pagado' && !pagado) return false;
-        if (estado === 'pendiente' && pagado) return false;
-      }
-      return true;
-    });
-  }
-
-  function pintarTotales(filas) {
-    const pendiente = filas.filter(f => !(f.fecha_pago || '').trim())
-      .reduce((s, f) => s + Number(f.total || 0), 0);
-    const cobrado = filas.filter(f => (f.fecha_pago || '').trim())
-      .reduce((s, f) => s + Number(f.total || 0), 0);
-
-    // Footer de la tabla
-    if ($('tf-n'))         $('tf-n').textContent         = filas.length;
-    if ($('tf-pendiente')) $('tf-pendiente').textContent = fmtMonto(pendiente);
-    if ($('tf-pagado'))   $('tf-pagado').textContent   = fmtMonto(cobrado);
-    if ($('tf-total'))     $('tf-total').textContent     = fmtMonto(pendiente + cobrado);
-  }
-
-  function badgeRecup(v) {
-    v = (v || '').trim();
-    if (!v) return '—';
-    if (v === 'Si') return '<span class="badge bg-success text-white">Si</span>';
-    return v;   // "No" y "N/A" en texto normal
-  }
-
-  function pintarTodo() {
-    const tbody = $('tbody');
-    if (!tbody) return;
-    const filtradas = aplicarFiltros(FILAS);
-    pintarTotales(filtradas);
-    filaSeleccionada = null;
 
     if (!filtradas.length) {
-      tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-3">Sin registros</td></tr>';
-      return;
-    }
-    tbody.innerHTML = '';
-    filtradas.forEach(f => {
-      const pagado = !!(f.fecha_pago || '').trim();
-      const tr = document.createElement('tr');
-      tr.dataset.id = f.id;
-      tr.style.cursor = 'pointer';
-      if (!pagado) tr.classList.add('fila-pendiente');
-      tr.innerHTML = `
-        <td>${f.concepto || '—'}</td>
-        <td>${fmtFecha(f.fecha)}</td>
-        <td>${f.cliente || ''}</td>
-        <td>${f.mascota || '—'}</td>
-        <td>${badgeRecup(f.recuperacion)}</td>
-        <td>${fmtFecha(f.fecha_entrega)}</td>
-        <td class="text-end">${fmtMonto(f.total)}</td>
-        <td>${fmtFecha(f.fecha_pago)}</td>
-        <td>${f.tipo_pago || '—'}</td>
-        <td>${pagado
-          ? '<span class="badge badge-pag">Pagado</span>'
-          : '<span class="badge badge-pend">Pendiente</span>'}
-        </td>`;
-      tbody.appendChild(tr);
-    });
-  }
-
-  // ---------- Selección + doble clic en fila ----------
-  function seleccionarFila(tr) {
-    document.querySelectorAll('#tbody tr.seleccionada')
-      .forEach(el => el.classList.remove('seleccionada'));
-    if (tr) {
-      tr.classList.add('seleccionada');
-      filaSeleccionada = Number(tr.dataset.id);
-    } else {
-      filaSeleccionada = null;
-    }
-  }
-
-  // ---------- Modal alta/edición ----------
-  function actualizarEstadoTipoPago() {
-    const fechaPago = $('m-fecha-pago');
-    const tipoPago = $('m-tipo-pago');
-    if (!fechaPago || !tipoPago) return;
-    const tieneFecha = fechaPago.value.trim() !== '';
-    tipoPago.disabled = !tieneFecha;
-    if (!tieneFecha) tipoPago.value = '';
-  }
-
-  function abrirModal(fila) {
-    const modal = $('modal-serv');
-    if (!modal) { console.error('modal-serv no existe'); return; }
-
-    $('m-id').value = fila ? fila.id : 0;
-    $('m-titulo').textContent = fila ? 'Editar servicio externo' : 'Nuevo servicio externo';
-    $('m-concepto').value = fila?.concepto || (CONFIG.conceptos[0] || '');
-    $('m-fecha').value = fila?.fecha || new Date().toISOString().slice(0, 10);
-    $('m-cliente').value = fila?.cliente || '';
-    $('m-mascota').value = fila?.mascota || '';
-    $('m-recuperacion').value = fila?.recuperacion || '';
-    $('m-fecha-entrega').value = fila?.fecha_entrega || '';
-    $('m-total').value = fila ? fila.total : '';
-    $('m-fecha-pago').value = fila?.fecha_pago || '';
-    $('m-tipo-pago').value = fila?.tipo_pago || '';
-    $('m-notas').value = fila?.notas || '';
-    actualizarEstadoTipoPago();
-
-    // Mostrar/ocultar el botón eliminar solo si es edición
-    if ($('m-eliminar')) {
-      $('m-eliminar').style.display = fila ? '' : 'none';
-      $('m-eliminar').dataset.id = fila ? fila.id : '';
-    }
-
-    if (typeof modal.showModal === 'function') modal.showModal();
-    else modal.setAttribute('open', '');
-    setTimeout(() => $('m-cliente')?.focus(), 50);
-  }
-
-  // ---------- Agregar a listas ----------
-  async function agregarAConcepto(valor) {
-    valor = (valor || '').trim();
-    if (!valor) return false;
-    const fd = new FormData();
-    fd.append('valor', valor);
-    try {
-      const r = await fetch('/servicios_externos/config/concepto',
-                            { method: 'POST', body: fd });
-      const cfg = await r.json();
-      CONFIG.conceptos = cfg.conceptos;
-      refrescarSelects();
-      return true;
-    } catch (err) {
-      alert('Error al agregar: ' + err.message);
-      return false;
-    }
-  }
-
-  // ============================================================
-  // Modal de Reportes (árbol Año → Mes → Semana → Concepto → Estado)
-  // ============================================================
-  const MESES_ES_REP = ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
-                        'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-
-  async function abrirModalReportes() {
-    const modal = document.getElementById('modal-reportes');
-    const cont = document.getElementById('arbol-reportes');
-    const resumen = document.getElementById('arbol-resumen');
-
-    modal.showModal();
-    cont.innerHTML = '<div class="text-muted text-center py-4">Cargando...</div>';
-    resumen.textContent = '';
-
-    try {
-      const resp = await fetch('/servicios_externos/arbol', { cache: 'no-store' });
-      const data = await resp.json();
-      const anios = Object.keys(data).filter(k => k !== '_total');
-
-      if (anios.length === 0) {
-        cont.innerHTML = '<div class="text-muted text-center py-4">No hay registros aún.</div>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">Sin registros en esta semana.</td></tr>';
         return;
-      }
-
-      cont.innerHTML = '';
-      const ul = document.createElement('ul');
-      ul.className = 'arbol-reportes';
-      anios.sort().reverse().forEach(a => ul.appendChild(nodoAnio(a, data[a])));
-      cont.appendChild(ul);
-
-      const tg = data._total || { n: 0, total: 0 };
-      resumen.textContent = `Total general: ${tg.n} registros · $${fmtMonto(tg.total)}`;
-    } catch (e) {
-      cont.innerHTML = `<div class="text-danger text-center py-4">Error: ${e.message}</div>`;
     }
-  }
 
-  function nodoAnio(anio, meses) {
-    const li = document.createElement('li');
-    const det = document.createElement('details');
-    const sum = document.createElement('summary');
-    const t = meses._total || { n: 0, total: 0 };
-    sum.innerHTML = `<strong>📅 ${anio}</strong>
-      <span class="text-muted small ms-2">${t.n} reg. · $${fmtMonto(t.total)}</span>`;
-    det.appendChild(sum);
+    tbody.innerHTML = filtradas.map((r) => {
+        const pagado = Boolean((r.fecha_pago || "").trim());
+        const estadoHtml = pagado
+            ? `<span class="badge bg-success">${VetUI.escapeHtml(r.tipo_pago || "Pagado")} · ${r.fecha_pago}</span>`
+            : `<span class="badge bg-danger">Pendiente</span>`;
 
-    const ul = document.createElement('ul');
-    Object.keys(meses).filter(k => k !== '_total').sort().reverse()
-      .forEach(m => ul.appendChild(nodoMes(anio, m, meses[m])));
-    det.appendChild(ul);
-    li.appendChild(det);
-    return li;
-  }
+        const acciones = state.cerrada
+            ? '<span class="text-muted small">Bloqueada</span>'
+            : `${!pagado ? `<button class="btn btn-sm btn-outline-success" title="Marcar pagado" onclick="abrirPagar(${r.id})"><i class="ti ti-check"></i></button> ` : ""}
+               <button class="btn btn-sm btn-outline-primary" title="Editar" onclick='abrirModalServicio(${JSON.stringify(r)})'><i class="ti ti-edit"></i></button>
+               <button class="btn btn-sm btn-outline-danger" title="Eliminar" onclick="eliminarServicio(${r.id})"><i class="ti ti-trash"></i></button>`;
 
-  function nodoMes(anio, mes, semanas) {
-    const li = document.createElement('li');
-    const det = document.createElement('details');
-    const sum = document.createElement('summary');
-    const t = semanas._total || { n: 0, total: 0 };
-    const nombreMes = MESES_ES_REP[parseInt(mes, 10) - 1] || mes;
-    sum.innerHTML = `<strong>📆 ${nombreMes}</strong>
-      <span class="text-muted small ms-2">${t.n} reg. · $${fmtMonto(t.total)}</span>`;
-    det.appendChild(sum);
+        return `<tr>
+            <td class="text-nowrap">${r.fecha}</td>
+            <td class="fw-semibold">${VetUI.escapeHtml(r.concepto)}</td>
+            <td>${VetUI.escapeHtml(r.cliente)}</td>
+            <td>${VetUI.escapeHtml(r.mascota || "—")}</td>
+            <td class="small">${VetUI.escapeHtml(r.recuperacion || "")}</td>
+            <td class="text-nowrap small">${r.fecha_entrega || ""}</td>
+            <td class="monto fw-semibold">${VetUI.fmtMonto(r.total)}</td>
+            <td>${estadoHtml}</td>
+            <td class="small text-muted">${VetUI.escapeHtml(r.notas || "")}</td>
+            <td class="text-end text-nowrap">${acciones}</td>
+        </tr>`;
+    }).join("");
+}
 
-    const ul = document.createElement('ul');
-    Object.keys(semanas).filter(k => k !== '_total').sort()
-      .forEach(s => ul.appendChild(nodoSemana(anio, s, semanas[s])));
-    det.appendChild(ul);
-    li.appendChild(det);
-    return li;
-  }
+function abrirModalServicio(reg = null) {
+    document.getElementById("serv-id").value = reg ? reg.id : 0;
+    document.getElementById("serv-fecha").value = reg ? reg.fecha : new Date().toISOString().slice(0, 10);
+    if (reg) document.getElementById("serv-concepto").value = reg.concepto;
+    document.getElementById("serv-cliente").value = reg ? reg.cliente : "";
+    document.getElementById("serv-mascota").value = reg ? reg.mascota : "";
+    document.getElementById("serv-recuperacion").value = reg ? reg.recuperacion : "";
+    document.getElementById("serv-fecha-entrega").value = reg ? reg.fecha_entrega : "";
+    document.getElementById("serv-total").value = reg ? reg.total : "";
+    document.getElementById("serv-fecha-pago").value = reg ? reg.fecha_pago : "";
+    document.getElementById("serv-tipo-pago").value = reg ? reg.tipo_pago : "";
+    document.getElementById("serv-notas").value = reg ? reg.notas : "";
+    VetUI.abrirModal("modal-servicio");
+}
 
-  function nodoSemana(anio, semana, conceptos) {
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'nodo-sucursal-btn';
-    const t = conceptos._total || { n: 0, total: 0 };
-    btn.innerHTML = `<strong>📅 Sem ${parseInt(semana, 10)}</strong>
-      <span class="text-muted small ms-2">${t.n} reg. · $${fmtMonto(t.total)}</span>`;
-    btn.title = `Ir a la semana ${semana} de ${anio}`;
-    btn.addEventListener('click', () => {
-      document.getElementById('modal-reportes').close();
-      SEMANA = {
-        ...SEMANA,
-        anio: parseInt(anio, 10),
-        semana: parseInt(semana, 10),
-      };
-      cargar();
-    });
-    li.appendChild(btn);
+function abrirPagar(id) {
+    document.getElementById("pagar-serv-id").value = id;
+    document.getElementById("pagar-serv-fecha").value = new Date().toISOString().slice(0, 10);
+    VetUI.abrirModal("modal-pagar-serv");
+}
 
-    // Conceptos dentro de esa semana
-    const ul = document.createElement('ul');
-    Object.keys(conceptos).filter(k => k !== '_total').sort()
-      .forEach(c => ul.appendChild(nodoConcepto(anio, semana, c, conceptos[c])));
-    li.appendChild(ul);
-
-    return li;
-  }
-
-  function nodoConcepto(anio, semana, concepto, estados) {
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'nodo-sucursal-btn';
-    const t = estados._total || { n: 0, total: 0 };
-    btn.innerHTML = `<strong>🔧 ${concepto}</strong>
-      <span class="text-muted small ms-2">${t.n} reg. · $${fmtMonto(t.total)}</span>`;
-    btn.title = `Ir a la semana ${semana} de ${anio} (todos los estados)`;
-    btn.addEventListener('click', () => {
-      document.getElementById('modal-reportes').close();
-      SEMANA = {
-        ...SEMANA,
-        anio: parseInt(anio, 10),
-        semana: parseInt(semana, 10),
-      };
-      // limpiar filtro de estado para ver todo el concepto
-      if ($('f-estado')) $('f-estado').value = '';
-      cargar();
-    });
-    li.appendChild(btn);
-
-    const ul = document.createElement('ul');
-    ul.className = 'arbol-metodos';
-    ['pendiente', 'pagado'].forEach(est => {
-      const info = estados[est] || { n: 0, total: 0 };
-      const liE = document.createElement('li');
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'nodo-hoja' + (info.n === 0 ? ' nodo-vacio' : '');
-      b.disabled = info.n === 0;
-      const etiqueta = est === 'pagado' ? 'Pagado' : 'Pendiente';
-      b.innerHTML = `<strong>${etiqueta}</strong>
-        <span class="text-muted small ms-2">${info.n} · $${fmtMonto(info.total)}</span>`;
-      b.title = info.n > 0
-        ? `Ir a la semana ${semana} filtrado por ${etiqueta.toLowerCase()}`
-        : `Sin registros ${etiqueta.toLowerCase()}s`;
-      b.addEventListener('click', () => {
-        document.getElementById('modal-reportes').close();
-        SEMANA = {
-          ...SEMANA,
-          anio: parseInt(anio, 10),
-          semana: parseInt(semana, 10),
-        };
-        cargar().then(() => {
-          if ($('f-estado')) $('f-estado').value = est;
-          pintarTodo();
-        });
-      });
-      liE.appendChild(b);
-      ul.appendChild(liE);
-    });
-    li.appendChild(ul);
-    return li;
-  }
-
-  const MESES_CORTOS = ['ene','feb','mar','abr','may','jun',
-                      'jul','ago','sep','oct','nov','dic'];
-
-  function formatearRango(desdeIso, hastaIso) {
-    // desdeIso = "2026-11-02", hastaIso = "2026-11-08"
-    const [ya, ma, da] = desdeIso.split('-').map(Number);
-    const [yh, mh, dh] = hastaIso.split('-').map(Number);
-
-    const diaD = String(da);        // "2" (sin cero a la izquierda)
-    const diaH = String(dh);        // "8"
-    const mesD = MESES_CORTOS[ma - 1];   // "nov"
-    const mesH = MESES_CORTOS[mh - 1];   // "nov"
-
-    // Si es el mismo mes y año: "2 nov al 8 nov 2026"
-    // Si cambia de mes:         "28 oct al 3 nov 2026"
-    // Si cambia de año:         "29 dic 2025 al 4 ene 2026"
-    if (ya === yh) {
-      return `del ${diaD} ${mesD} al ${diaH} ${mesH} ${ya}`;
-    }
-    return `del ${diaD} ${mesD} ${ya} al ${diaH} ${mesH} ${yh}`;
-  }
-
-  // Calcular lunes/domingo de una fecha (ISO week)
-  function semanaDeFecha(fechaIso) {
-    const d = new Date(fechaIso + 'T00:00:00');
-    // Copia del algoritmo ISO: lunes = 1, domingo = 7
-    const tmp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-    const dayNum = tmp.getUTCDay() || 7;
-    tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
-    const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
-    const weekNo = Math.ceil((((tmp - yearStart) / 86400000) + 1) / 7);
-    return { anio: tmp.getUTCFullYear(), semana: weekNo };
-  }
-
-  function rangoSemana(anio, semana) {
-    // Lunes de la semana ISO
-    const simple = new Date(Date.UTC(anio, 0, 1 + (semana - 1) * 7));
-    const dow = simple.getUTCDay() || 7;
-    const lunes = new Date(simple);
-    lunes.setUTCDate(simple.getUTCDate() - dow + 1);
-    const domingo = new Date(lunes);
-    domingo.setUTCDate(lunes.getUTCDate() + 6);
-    const fmt = (d) => d.toISOString().slice(0, 10);
-    return { desde: fmt(lunes), hasta: fmt(domingo) };
-  }
-
-  async function cargar() {
-    const anio = SEMANA.anio;
-    const semana = SEMANA.semana;
+document.getElementById("form-servicio").addEventListener("submit", async (e) => {
+    e.preventDefault();
     try {
-      const url = `/servicios_externos/datos?anio=${anio}&semana=${semana}`;
-      const r = await fetch(url, { cache: 'no-store' });
-      const data = await r.json();
-      FILAS = data.filas || [];
-      SEMANA = { ...SEMANA, ...data.semana };
-      pintarTodo();
-      pintarEstadoSemana();
-    } catch (e) {
-      console.error('Error al cargar', e);
-    }
-  }
+        await VetUI.api("/servicios_externos/actualizar", { method: "POST", body: new FormData(e.target) }, document.getElementById("btn-guardar-serv"));
+        VetUI.cerrarModal("modal-servicio");
+        VetUI.toast("Registro guardado", "ok");
+        cargarSemana(state.anio, state.semana);
+    } catch (err) { VetUI.toast(err.message, "error"); }
+});
 
-  function pintarEstadoSemana() {
-    const cerrada = SEMANA.estado === 'cerrada';
+document.getElementById("form-pagar-serv").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await VetUI.api("/servicios_externos/marcar-pagado", { method: "POST", body: new FormData(e.target) });
+        VetUI.cerrarModal("modal-pagar-serv");
+        VetUI.toast("Pago registrado", "ok");
+        cargarSemana(state.anio, state.semana);
+    } catch (err) { VetUI.toast(err.message, "error"); }
+});
 
-    // Rango legible: "2 nov al 8 nov 2026"
-    const r = rangoSemana(SEMANA.anio, SEMANA.semana);
-    const textoRango = formatearRango(r.desde, r.hasta);
+document.getElementById("form-concepto").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await VetUI.api("/servicios_externos/config/concepto", { method: "POST", body: new FormData(e.target) });
+        VetUI.toast("Concepto agregado", "ok");
+        setTimeout(() => location.reload(), 600);
+    } catch (err) { VetUI.toast(err.message, "error"); }
+});
 
-    if ($('f-semana-rango-detalle')) $('f-semana-rango-detalle').textContent = textoRango;
-    if ($('f-semana-rango'))         $('f-semana-rango').textContent         = textoRango;
+async function eliminarServicio(id) {
+    if (!confirm("¿Eliminar este servicio externo?")) return;
+    const fd = new FormData();
+    fd.append("id", id);
+    try {
+        await VetUI.api("/servicios_externos/eliminar", { method: "POST", body: fd });
+        VetUI.toast("Registro eliminado", "ok");
+        cargarSemana(state.anio, state.semana);
+    } catch (err) { VetUI.toast(err.message, "error"); }
+}
 
-    // Input type="week"
-    const input = $('f-semana');
-    if (input && document.activeElement !== input) {
-      const ss = String(SEMANA.semana).padStart(2, '0');
-      input.value = `${SEMANA.anio}-W${ss}`;
-    }
+async function cerrarSemana() {
+    VetUI.cerrarMenusMas();
+    if (!confirm("¿Cerrar esta semana? Ya no se podrán editar sus registros.")) return;
+    const fd = new FormData();
+    fd.append("anio", state.anio);
+    fd.append("semana", state.semana);
+    try {
+        await VetUI.api("/servicios_externos/cerrar", { method: "POST", body: fd });
+        VetUI.toast("Semana cerrada", "ok");
+        cargarSemana(state.anio, state.semana);
+    } catch (err) { VetUI.toast(err.message, "error"); }
+}
 
-    // Badge
-    const badge = $('badge-semana-estado');
-    if (badge) {
-      badge.textContent = cerrada ? '🔐 Cerrada' : '🔓 Abierta';
-      badge.className = 'badge ' + (cerrada ? 'bg-danger-lt text-danger' : 'bg-success-lt text-success');
-    }
+async function reabrirSemana() {
+    VetUI.cerrarMenusMas();
+    if (!confirm("¿Reabrir esta semana para edición?")) return;
+    const fd = new FormData();
+    fd.append("anio", state.anio);
+    fd.append("semana", state.semana);
+    try {
+        await VetUI.api("/servicios_externos/reabrir", { method: "POST", body: fd });
+        VetUI.toast("Semana reabierta", "ok");
+        cargarSemana(state.anio, state.semana);
+    } catch (err) { VetUI.toast(err.message, "error"); }
+}
 
-    // Botones
-    if ($('btn-cerrar-semana'))  $('btn-cerrar-semana').style.display  = cerrada ? 'none' : '';
-    if ($('btn-reabrir-semana')) $('btn-reabrir-semana').style.display = cerrada ? '' : 'none';
-
-    // "+ Nuevo servicio" deshabilitado si cerrada
-    if ($('btn-nuevo')) $('btn-nuevo').disabled = cerrada;
-
-    // Cursor de filas
-    document.querySelectorAll('#tbody tr').forEach(tr => {
-      tr.style.cursor = cerrada ? 'default' : 'pointer';
-    });
-  }
-
-  // ---------- Init ----------
-  function init() {
-    const hoy = new Date().toISOString().slice(0, 10);
-    SEMANA = { ...SEMANA, ...semanaDeFecha(hoy) };
-    refrescarSelects();
-    cargar();
-
-    $('btn-nuevo')?.addEventListener('click', () => abrirModal(null));
-
-    // Modal alta/edición
-    $('m-cerrar-x')?.addEventListener('click', () => $('modal-serv')?.close());
-
-    $('m-eliminar')?.addEventListener('click', async () => {
-      const id = Number($('m-eliminar').dataset.id);
-      if (!id) return;
-      const fila = FILAS.find(f => f.id === id);
-      if (!fila) return;
-      if (!confirm(`¿Eliminar el servicio de ${fila.cliente}?`)) return;
-      const fd = new FormData();
-      fd.append('id', id);
-      try {
-        const r = await fetch('/servicios_externos/eliminar', { method: 'POST', body: fd });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        $('modal-serv')?.close();
-        await cargar();
-      } catch (err) {
-        alert('Error al eliminar: ' + err.message);
-      }
-    });
-
-    $('m-fecha-pago')?.addEventListener('change', actualizarEstadoTipoPago);
-
-    $('form-serv')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const fd = new FormData();
-      fd.append('id', $('m-id').value);
-      fd.append('concepto', $('m-concepto').value);
-      fd.append('fecha', $('m-fecha').value);
-      fd.append('cliente', $('m-cliente').value);
-      fd.append('mascota', $('m-mascota').value);
-      fd.append('recuperacion', $('m-recuperacion').value);
-      fd.append('fecha_entrega', $('m-fecha-entrega').value);
-      fd.append('total', $('m-total').value || 0);
-      fd.append('fecha_pago', $('m-fecha-pago').value);
-      fd.append('tipo_pago', $('m-tipo-pago').value);
-      fd.append('notas', $('m-notas').value);
-      try {
-        const r = await fetch('/servicios_externos/actualizar',
-                              { method: 'POST', body: fd });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        $('modal-serv')?.close();
-        await cargar();
-      } catch (err) {
-        alert('Error al guardar: ' + err.message);
-      }
-    });
-
-    // Botón cerrar
-    $('btn-cerrar-semana')?.addEventListener('click', async () => {
-      if (!confirm(`¿Cerrar la semana ${SEMANA.semana} de ${SEMANA.anio}?\nNo se podrá editar después.`)) return;
-      const fd = new FormData();
-      fd.append('anio', SEMANA.anio);
-      fd.append('semana', SEMANA.semana);
-      try {
-        const r = await fetch('/servicios_externos/cerrar', { method: 'POST', body: fd });
-        if (!r.ok) {
-          const err = await r.json();
-          throw new Error(err.error || 'Error al cerrar');
+function abrirArbolServicios() {
+    VetUI.abrirModal("modal-arbol-serv");
+    VetUI.renderizarArbol({
+        url: "/servicios_externos/arbol",
+        contenedorId: "modal-arbol-serv-contenido",
+        resumenId: "modal-arbol-serv-resumen",
+        renderHoja: (ruta, nodo, fmtTot) => {
+            if (ruta.length === 3) {
+                const [anio, , sem] = ruta;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "nodo-hoja d-flex justify-content-between";
+                btn.innerHTML = `<span><i class="ti ti-calendar-week me-1 text-primary"></i>Semana ${sem}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
+                btn.onclick = () => { VetUI.cerrarModal("modal-arbol-serv"); cargarSemana(parseInt(anio, 10), parseInt(sem, 10)); };
+                return btn;
+            }
+            return null;
         }
-        await cargar();
-      } catch (err) {
-        alert('Error: ' + err.message);
-      }
     });
+}
 
-    // Botón reabrir
-    $('btn-reabrir-semana')?.addEventListener('click', async () => {
-      if (!confirm(`¿Reabrir la semana ${SEMANA.semana}?`)) return;
-      const fd = new FormData();
-      fd.append('anio', SEMANA.anio);
-      fd.append('semana', SEMANA.semana);
-      try {
-        const r = await fetch('/servicios_externos/reabrir', { method: 'POST', body: fd });
-        if (!r.ok) throw new Error('Error al reabrir');
-        await cargar();
-      } catch (err) {
-        alert('Error: ' + err.message);
-      }
-    });
-
-    // Navegación prev/next
-    $('btn-semana-prev')?.addEventListener('click', () => {
-      const { desde } = rangoSemana(SEMANA.anio, SEMANA.semana);
-      const d = new Date(desde + 'T00:00:00');
-      d.setDate(d.getDate() - 7);
-      SEMANA = { ...SEMANA, ...semanaDeFecha(d.toISOString().slice(0, 10)) };
-      cargar();
-    });
-
-    $('btn-semana-next')?.addEventListener('click', () => {
-      const { hasta } = rangoSemana(SEMANA.anio, SEMANA.semana);
-      const d = new Date(hasta + 'T00:00:00');
-      d.setDate(d.getDate() + 1);  // lunes siguiente
-      SEMANA = { ...SEMANA, ...semanaDeFecha(d.toISOString().slice(0, 10)) };
-      cargar();
-    });
-
-    // Cambio manual del input
-    $('f-semana')?.addEventListener('change', (e) => {
-      const val = e.target.value;   // "2026-W45"
-      if (!val) return;
-      const [a, w] = val.split('-W');
-      if (!a || !w) return;
-      SEMANA = { ...SEMANA, anio: parseInt(a, 10), semana: parseInt(w, 10) };
-      cargar();
-    });
-
-    // ====== TABLA: clic simple selecciona, doble clic edita ======
-    $('tbody')?.addEventListener('click', (e) => {
-      const tr = e.target.closest('tr[data-id]');
-      if (!tr) return;
-      seleccionarFila(tr);
-    });
-
-    // Bloquear doble clic en filas si está cerrada
-    $('tbody')?.addEventListener('dblclick', (e) => {
-      if (SEMANA.estado === 'cerrada') return;
-      const tr = e.target.closest('tr[data-id]');
-      if (!tr) return;
-      const id = Number(tr.dataset.id);
-      const fila = FILAS.find(f => f.id === id);
-      if (fila) abrirModal(fila);
-    });
-
-    // Agregar a listas
-    $('btn-add-concepto')?.addEventListener('click', async () => {
-      const v = prompt('Nuevo concepto:');
-      if (v && await agregarAConcepto(v)) $('m-concepto').value = v.trim();
-    });
-
-    // Filtros
-    let tBuscar = null;
-    ['f-concepto', 'f-estado', 'f-desde', 'f-hasta'].forEach(id => {
-      $(id)?.addEventListener('change', pintarTodo);
-    });
-    $('btn-limpiar')?.addEventListener('click', () => {
-      if ($('f-concepto')) $('f-concepto').value = '';
-      if ($('f-estado')) $('f-estado').value = '';
-      if ($('f-desde')) $('f-desde').value = '';
-      if ($('f-hasta')) $('f-hasta').value = '';
-      pintarTodo();
-    });
-  }
-
-  // Exponer para los onclick del HTML
-  window.abrirModalReportes = abrirModalReportes;
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
-})();
+cargarSemana();
 </script>
 {% endblock %}

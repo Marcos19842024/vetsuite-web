@@ -1,24 +1,13 @@
-"""Instancia única de Jinja2Templates para todo el proyecto.
-
-Se importa desde main.py y desde todos los routers, para que
-los helpers globales (modulos_ip, es_admin_ip) estén disponibles
-en cualquier template que extienda base.html.
-"""
+# -*- coding: utf-8 -*-
+"""Instancia única de Jinja2Templates con funciones y filtros globales."""
 from fastapi.templating import Jinja2Templates
-
 from core import permisos_ip
-from shared.rutas import ROOT as BASE
+from shared.rutas import ROOT
+from shared.texto import fmt_monto
 
-templates = Jinja2Templates(directory=BASE / "templates")
+templates = Jinja2Templates(directory=ROOT / "templates")
 
-
-def _modulos_ip(request):
-    return permisos_ip.modulos_permitidos(request.client.host)
-
-
-def _es_admin_ip(request):
-    return permisos_ip.es_admin(request.client.host)
-
-
-templates.env.globals["modulos_ip"] = _modulos_ip
-templates.env.globals["es_admin_ip"] = _es_admin_ip
+templates.env.globals["modulos_ip"] = lambda req: permisos_ip.modulos_permitidos(req.client.host)
+templates.env.globals["es_admin_ip"] = lambda req: permisos_ip.es_admin(req.client.host)
+templates.env.globals["nombres_modulos"] = permisos_ip.NOMBRES_MODULOS
+templates.env.filters["moneda"] = fmt_monto

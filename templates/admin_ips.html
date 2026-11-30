@@ -1,99 +1,66 @@
 {% extends "base.html" %}
-{% block title %}Permisos por IP{% endblock %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Permisos por IP — VetSuite Web{% endblock %}
+
 {% block content %}
-<!-- Header -->
-<div class="page-header mb-3">
-    <div class="row align-items-center">
-        <div class="col">
-            <h2 class="page-title mb-0">
-                Permisos por IP
-                <span class="text-secondary fw-normal" style="font-size: .85rem; margin-left: .75rem;">
-                    Tu IP actual: <strong>{{ ip_actual }}</strong>
-                </span>
-            </h2>
-        </div>
+{% set badges = [
+    {"texto": "Tu IP: " ~ ip_actual, "clase": "bg-primary"},
+    {"texto": (ips | length) ~ " equipos registrados", "clase": "bg-secondary"},
+] %}
+
+{{ ui.header("Control de Acceso por IP", "Administra qué módulos puede ver cada computadora de la red local", badges) }}
+
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Agregar / Editar IP", "ti-plus", "btn-outline-primary", onclick="abrirModalIp()") }}
     </div>
 </div>
 
-<!-- Barra de herramientas -->
-<div class="card mb-3">
-    <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
-        <div class="btn-list">
-            <h4
-                class="card-title mb-0">
-                IPs configuradas
-                <span
-                    class="text-secondary fw-normal"
-                    style="font-size: .85rem; margin-left: .75rem;">
-                    Si una IP no está en esta lista y <code>default_deny</code> está activo,
-                    no podrá acceder a ningún módulo.
-                </span>
-            </h4>
-        </div>
-        
-        <div class="ms-auto btn-list">
-            <button type="button" class="btn btn-outline-primary btn-sm" onclick="abrirModalNueva()">
-                + Agregar IP
-            </button>
-        </div>
-    </div>
-</div>
-
-<div class="card">
-    <div class="admin-ips-scroll">
-        <table class="table table-vcenter table-sm card-table table-striped mb-0">
+<div class="card tabla-full">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
             <thead>
                 <tr>
-                    <th>Equipo</th>
-                    <th>IP</th>
+                    <th>Dirección IP</th>
+                    <th>Equipo / Descripción</th>
+                    <th>Rol</th>
                     <th>Módulos permitidos</th>
                     <th class="text-end">Acciones</th>
                 </tr>
             </thead>
             <tbody>
-                {% for ip, entrada in cfg.ips.items() %}
+                {% for ip, info in ips.items() %}
                 <tr>
+                    <td class="fw-semibold font-monospace">{{ ip }}</td>
+                    <td>{{ info.nombre or "—" }}</td>
                     <td>
-                        {% if entrada.nombre %}
-                            <strong>{{ entrada.nombre }}</strong>
+                        {% if ip in admin_ips %}
+                        <span class="badge bg-danger">Admin</span>
                         {% else %}
-                            <span class="text-secondary small">— sin nombre —</span>
+                        <span class="badge bg-secondary">Usuario</span>
                         {% endif %}
                     </td>
                     <td>
-                        <code>{{ ip }}</code>
-                        {% if ip == ip_actual %}
-                        <span class="badge bg-blue-lt text-white ms-1">tú</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if entrada.modulos %}
-                            {% for m in entrada.modulos %}
-                            <span class="badge bg-primary-lt text-white me-1">{{ m }}</span>
+                        <div class="d-flex flex-wrap gap-1">
+                            {% for m in info.modulos %}
+                            <span class="badge bg-primary">{{ nombres_modulos.get(m, m) }}</span>
+                            {% else %}
+                            <span class="text-muted small">Sin acceso</span>
                             {% endfor %}
-                        {% else %}
-                            <span class="text-secondary small">— sin acceso —</span>
-                        {% endif %}
-                    </td>
-                    <td class="text-end">
-                        <div class="btn-list justify-content-end flex-nowrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary"
-                                    onclick='editarIP({{ ip|tojson }}, {{ entrada.nombre|tojson }}, {{ entrada.modulos|tojson }})'>
-                                Editar
-                            </button>
-                            <form method="post" action="/admin_ips/eliminar"
-                                  style="display:inline"
-                                  onsubmit="return confirm('¿Eliminar la IP {{ ip }}?')">
-                                <input type="hidden" name="ip" value="{{ ip }}">
-                                <button type="submit" class="btn btn-sm btn-outline-danger"><i class="ti ti-trash me-1" style="font-size: 1.15rem;"></i></button>
-                            </form>
                         </div>
                     </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="4" class="text-center text-secondary py-3">
-                        Sin IPs configuradas. Usa <strong>+ Agregar IP</strong> para empezar.
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary" title="Editar"
+                            onclick='abrirModalIp({{ ip | tojson }}, {{ info.nombre | tojson }}, {{ info.modulos | tojson }})'>
+                            <i class="ti ti-edit"></i>
+                        </button>
+                        {% if ip != ip_actual and ip != "127.0.0.1" %}
+                        <form method="post" action="/admin_ips/eliminar" class="d-inline" onsubmit="return confirm('¿Eliminar esta IP?')">
+                            <input type="hidden" name="ip" value="{{ ip }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Eliminar"><i class="ti ti-trash"></i></button>
+                        </form>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
@@ -102,88 +69,45 @@
     </div>
 </div>
 
-<!-- ============================================================
-     MODAL: Agregar / editar IP
-     ============================================================ -->
-<dialog id="modal-ip">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title" id="modal-ip-titulo">Agregar IP</h5>
-            <button type="button" class="btn-close btn-sm" onclick="cerrarModal()"></button>
+{% call ui.modal("modal-ip", "Configurar permisos de IP", "md") %}
+    <form method="post" action="/admin_ips/guardar" class="row g-2">
+        <div class="col-6">
+            <label class="form-label small fw-bold">Dirección IP *</label>
+            <input type="text" name="ip" id="form-ip-addr" required placeholder="Ej. 192.168.1.50" class="form-control form-control-sm font-monospace">
         </div>
-        <form method="post" action="/admin_ips/guardar">
-            <div class="modal-body">
-                <div class="mb-3">
-                    <label class="form-label">Dirección IP</label>
-                    <input type="text" name="ip" id="input-ip" class="form-control"
-                           required placeholder="192.168.1.30">
-                    <small class="text-secondary">
-                        Si la IP ya existe, se sobreescriben sus datos.
-                    </small>
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Nombre del equipo</label>
-                    <input type="text" name="nombre" id="input-nombre" class="form-control"
-                           placeholder="Recepción, Administración, etc.">
-                    <small class="text-secondary">Opcional, solo para identificarla.</small>
-                </div>
-                <div class="mb-0">
-                    <label class="form-label d-block">Módulos permitidos</label>
-                    {% for m in cfg.modulos %}
-                    <label class="form-check form-check-inline">
-                        <input class="form-check-input" type="checkbox"
-                               name="modulos" value="{{ m }}" id="mod-{{ m }}">
-                        <span class="form-check-label">{{ m|capitalize }}</span>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Nombre del equipo</label>
+            <input type="text" name="nombre" id="form-ip-nombre" placeholder="Ej. Recepción Baalak" class="form-control form-control-sm">
+        </div>
+        <div class="col-12 mt-2">
+            <label class="form-label small fw-bold">Módulos permitidos</label>
+            <div class="row g-2 border rounded p-2 bg-light">
+                {% for m in modulos_disponibles %}
+                <div class="col-6">
+                    <label class="form-check mb-0 small">
+                        <input class="form-check-input chk-modulo-ip" type="checkbox" name="modulos" value="{{ m }}">
+                        <span class="form-check-label">{{ nombres_modulos.get(m, m) }}</span>
                     </label>
-                    {% endfor %}
-                    <div class="form-text">
-                        Si no marcas ninguno, la IP queda sin acceso (útil para bloquear una IP).
-                    </div>
                 </div>
+                {% endfor %}
             </div>
-            <div class="modal-footer">
-                <button type="submit" class="btn btn-outline-primary btn-sm">Guardar</button>
-            </div>
-        </form>
-    </div>
-</dialog>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-primary">Guardar permisos</button>
+        </div>
+    </form>
+{% endcall %}
+{% endblock %}
 
+{% block scripts %}
 <script>
-const modal = document.getElementById('modal-ip');
-const titulo = document.getElementById('modal-ip-titulo');
-const inputIP = document.getElementById('input-ip');
-const inputNombre = document.getElementById('input-nombre');
-
-function _limpiarFormulario() {
-    inputIP.value = '';
-    inputNombre.value = '';
-    document.querySelectorAll('input[name="modulos"]').forEach(c => c.checked = false);
-}
-
-function abrirModalNueva() {
-    _limpiarFormulario();
-    titulo.textContent = 'Agregar IP';
-    modal.showModal();
-    setTimeout(() => inputIP.focus(), 50);
-}
-
-function editarIP(ip, nombre, mods) {
-    _limpiarFormulario();
-    titulo.textContent = 'Editar IP';
-    inputIP.value = ip;
-    inputNombre.value = nombre || '';
-    (mods || []).forEach(m => {
-        const el = document.getElementById('mod-' + m);
-        if (el) el.checked = true;
+function abrirModalIp(ip = "", nombre = "", modulos = []) {
+    document.getElementById("form-ip-addr").value = ip;
+    document.getElementById("form-ip-nombre").value = nombre;
+    document.querySelectorAll(".chk-modulo-ip").forEach((chk) => {
+        chk.checked = modulos.includes(chk.value);
     });
-    modal.showModal();
-    setTimeout(() => inputIP.focus(), 50);
+    VetUI.abrirModal("modal-ip");
 }
-
-function cerrarModal() {
-    modal.close();
-}
-
-// Cerrar con Escape: <dialog> ya lo hace nativo, no hace falta manejarlo
 </script>
 {% endblock %}

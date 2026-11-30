@@ -1,824 +1,393 @@
 {% extends "base.html" %}
-{% block title %}Recordatorios{% endblock %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Recordatorios — VetSuite Web{% endblock %}
+
 {% block content %}
-<!-- Header -->
-<div class="page-header mb-3">
-    <div class="row align-items-center">
-        <div class="col">
-            <h2 class="page-title">
-                Recordatorios
-                <span class="text-secondary fw-normal" style="font-size: .85rem; margin-left: .75rem;">
-                    Sucursal activa:
-                </span>
-                <div class="dropdown d-inline-block ms-2">
-                    <form method="post" action="/recordatorios/sucursal" id="form-sucursal">
-                        <select name="sucursal_id" id="select-sucursal" class="form-select form-select-sm"
-                                style="min-width: 240px; padding-right: 2.5rem;">
-                            {% for sid, s in sucursales.items() %}
-                                <option value="{{ sid }}" {% if sid == sucursal_activa_id %}selected{% endif %}>{{ s.nombre }}</option>
-                            {% endfor %}
-                        </select>
-                        <noscript><button class="btn btn-sm btn-outline-primary mt-1" type="submit">Cambiar</button></noscript>
-                    </form>
-                </div>
-            </h2>
-        </div>
+{% set badges = [
+    {"texto": "Citas: " ~ stats.citas_enviados ~ "/" ~ stats.citas_total, "clase": "bg-primary"},
+    {"texto": "Vacunas: " ~ stats.vacunas_enviados ~ "/" ~ stats.vacunas_total, "clase": "bg-success"},
+    {"texto": "Convenios: " ~ stats.convenios_enviados ~ "/" ~ stats.convenios_total, "clase": "bg-warning"},
+    {"texto": "Libres: " ~ stats.libres_enviados ~ "/" ~ stats.libres_total, "clase": "bg-secondary"},
+] %}
+
+{{ ui.header("Recordatorios WhatsApp", "Selecciona un registro (o usa el siguiente pendiente) y presiona Enviar WhatsApp", badges) }}
+
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        <form method="post" action="/recordatorios/sucursal" class="d-inline-flex align-items-center gap-1">
+            <select name="sucursal_id" class="form-select form-select-sm" style="width: 175px;" onchange="this.form.submit()" title="Clínica activa">
+                {% for sid, info in sucursales.items() %}
+                <option value="{{ sid }}" {% if sid == sucursal_activa_id %}selected{% endif %}>{{ info.nombre }}</option>
+                {% endfor %}
+            </select>
+        </form>
+        {{ ui.boton("Importar Excel", "ti-upload", "btn-outline-primary", onclick="VetUI.abrirModal('modal-importar-rec')") }}
+        {{ ui.boton("Enviar WhatsApp", "ti-brand-whatsapp", "btn-outline-success", id="btn-enviar-unico", onclick="enviarSeleccionadoRec(this)") }}
+    </div>
+
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success",
+            href="/recordatorios/excel?plantilla_id=" ~ (plantilla_activa.id or 0)) }}
+
+        {% set items_mas = [
+            {"texto": "Administrar plantillas libres", "icono": "ti-template", "onclick": "abrirModalPlantillas()"},
+            {"texto": "Regenerar alertas de convenios", "icono": "ti-refresh", "onclick": "regenerarConveniosRec()"},
+            {"separador": True},
+            {"texto": "Resetear listas e historial", "icono": "ti-trash", "clase": "text-danger", "onclick": "confirmarResetRec()"},
+        ] %}
+        {{ ui.menu_mas(items_mas) }}
     </div>
 </div>
 
-<!-- Barra de herramientas -->
-<div class="card mb-3">
-    <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
-        <div class="btn-list">
-            <button class="btn btn-outline-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalImportar">
-                <i class="ti ti-file-type-xls me-1" style="font-size: 1.15rem;"></i> Importar listas
-            </button>
-            <a href="#" id="btn-generar-reporte" class="btn btn-outline-success btn-sm">
-                <i class="ti ti-file-type-xls me-1" style="font-size: 1.15rem;"></i> Generar reporte
-            </a>
-            <span class="vr mx-2"></span>
-            <button class="btn btn-outline-success btn-sm" id="btn-accion" disabled>
-                <i class="ti ti-brand-whatsapp me-1" style="font-size: 1.15rem;"></i> Enviar
-            </button>
-            <span class="badge bg-secondary-lt text-secondary ms-1" id="stats-tab" style="font-size: .8rem;">
-                Enviados: 0 | Pendientes: 0
-            </span>
-            <span class="vr mx-2" id="separador-convenios"></span>
-            <button class="btn btn-outline-secondary btn-sm d-none" id="btn-regenerar-convenios"
-                onclick="regenerarConvenios()" title="Genera los mensajes de convenios vencidos/por vencer">
-                <i class="ti ti-refresh me-1" style="font-size: 1.15rem;"></i> Regenerar
-            </button>
-            <button class="btn btn-outline-warning btn-sm d-none" id="btn-descartar-convenio"
-                onclick="descartarConvenioSeleccionado()" disabled title="Descarta el mensaje seleccionado (no se regenera hoy)">
-                <i class="ti ti-x me-1" style="font-size: 1.15rem;"></i> Descartar
-            </button>
-            <span class="vr mx-2" id="separador-libres"></span>
-            <button class="btn btn-outline-secondary btn-sm d-none" id="btn-gestionar-plantillas"
-                    title="Crear, editar o elegir la plantilla activa">
-                <i class="ti ti-layout-list me-1" style="font-size: 1.15rem;"></i> Gestionar plantillas
-            </button>
-        </div>
-
-        <div class="ms-auto btn-list">
-            <form method="post" action="/recordatorios/reset" onsubmit="return confirmarResetYLimpiar(event)">
-                <button type="submit" class="btn btn-outline-danger btn-sm">
-                    <i class="ti ti-trash me-1" style="font-size: 1.15rem;"></i> Reset Recordatorios
-                </button>
-            </form>
-        </div>
+<div class="vet-filtros">
+    <div class="vet-filtro-item">
+        <label>Búsqueda rápida</label>
+        <input type="text" id="buscador-rec" placeholder="Cliente, teléfono, mascota..." class="form-control form-control-sm" style="width: 230px;" oninput="filtrarRec()">
+    </div>
+    <div class="vet-filtro-item">
+        <label>Estado</label>
+        <select id="filtro-enviado-rec" class="form-select form-select-sm" onchange="filtrarRec()">
+            <option value="">Todos</option>
+            <option value="pendiente" selected>Pendientes</option>
+            <option value="enviado">Enviados</option>
+        </select>
+    </div>
+    <div class="vet-filtro-item d-none" id="wrap-plantilla-libres">
+        <label>Plantilla Libres</label>
+        <select id="select-plantilla-libre" class="form-select form-select-sm" style="width: 220px;" onchange="cambiarPlantillaLibre(this.value)">
+            <option value="{{ plantilla_activa.id or 0 }}">{{ plantilla_activa.nombre or "Sin plantilla" }}</option>
+        </select>
     </div>
 </div>
 
-<!-- Tabs -->
-<div class="card">
-    <div class="card-header p-0">
-        <ul class="nav nav-tabs" role="tablist">
-            <li class="nav-item">
-                <button class="nav-link active" id="tab-btn-citas" data-bs-toggle="tab"
-                    data-bs-target="#tab-citas" type="button" role="tab">
-                    📅 Citas ({{ citas|length }})
-                </button>
-            </li>
-            <li class="nav-item">
-                <button class="nav-link" id="tab-btn-vacunas" data-bs-toggle="tab"
-                    data-bs-target="#tab-vacunas" type="button" role="tab">
-                    💉 Vacunas ({{ vacunas|length }})
-                </button>
-            </li>
-            <li class="nav-item">
-                <button class="nav-link" id="tab-btn-convenios" data-bs-toggle="tab"
-                    data-bs-target="#tab-convenios" type="button" role="tab">
-                    📄 Convenios ({{ convenios|length }})
-                </button>
-            </li>
-            <li class="nav-item">
-                <button class="nav-link" id="tab-btn-libres" data-bs-toggle="tab"
-                    data-bs-target="#tab-libres" type="button" role="tab">
-                    ✉️ Libres ({{ libres|length }})
-                </button>
-            </li>
-        </ul>
-    </div>
+<ul class="nav nav-tabs mb-2" id="tabs-rec">
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small active" onclick="cambiarTabRec('citas', this)">Citas ({{ stats.citas_total }})</button></li>
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRec('vacunas', this)">Vacunas ({{ stats.vacunas_total }})</button></li>
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRec('convenios', this)">Convenios ({{ stats.convenios_total }})</button></li>
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRec('libres', this)">Libres ({{ stats.libres_total }})</button></li>
+</ul>
 
-    <div class="card-body p-0">
-        <div class="tab-content">
-            <!-- Citas -->
-            <div class="tab-pane fade show active" id="tab-citas" role="tabpanel">
-                <div class="table-responsive" id="scroll-citas"
-                     style="max-height:calc(100vh - 260px);overflow:auto">
-                    <table class="table table-sm table-vcenter table-sticky-header tabla-sel" id="tabla-citas">
-                        <thead>
-                            <tr>
-                                <th style="width:40px">✔</th>
-                                <th>Cliente</th>
-                                <th>Teléfono</th>
-                                <th>Mascotas</th>
-                                <th>Hora</th>
-                                <th>Asunto</th>
-                                <th>Agenda</th>
-                                <th>Estado</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for c in citas %}
-                            {% set cita = c.citas[0] if c.citas else {} %}
-                            <tr data-tipo="citas" data-idx="{{ loop.index0 }}"
-                                data-enviado="{{ '1' if c.enviado else '0' }}"
-                                data-nombre="{{ c.nombre|e }}"
-                                data-mensaje="{{ c.mensaje_completo|e }}"
-                                class="{{ 'table-success' if c.enviado else '' }}">
-                                <td class="text-center">
-                                    <input type="radio" class="sel-row" name="sel-citas" value="{{ loop.index0 }}">
-                                    {{ '✅' if c.enviado else '⬜' }}
-                                </td>
-                                <td>{{ c.nombre }}</td>
-                                <td>{{ c.telefono_display }}</td>
-                                <td>{{ c.mascotas_txt }}</td>
-                                <td>{{ cita.hora or '' }}</td>
-                                <td>{{ cita.asunto or '' }}</td>
-                                <td>{{ cita.agenda or '' }}</td>
-                                <td>{{ cita.estado or '' }}</td>
-                            </tr>
-                            {% else %}
-                            <tr><td colspan="8" class="text-center text-secondary py-3">Sin clientes importados.</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- Vacunas -->
-            <div class="tab-pane fade" id="tab-vacunas" role="tabpanel">
-                <div class="table-responsive" id="scroll-vacunas"
-                     style="max-height:calc(100vh - 260px);overflow:auto">
-                    <table class="table table-sm table-vcenter table-sticky-header tabla-sel" id="tabla-vacunas">
-                        <thead>
-                            <tr>
-                                <th style="width:40px">✔</th>
-                                <th>Cliente</th>
-                                <th>Teléfono</th>
-                                <th>Mascotas</th>
-                                <th>Tipo recordatorio</th>
-                                <th>Vacuna</th>
-                                <th>Próxima fecha</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for c in vacunas %}
-                            {% set m0 = c.mascotas[0] if c.mascotas else {} %}
-                            {% set r0 = m0.recordatorios[0] if m0.recordatorios is defined and m0.recordatorios else {} %}
-                            {% set t0 = r0.tipos[0] if r0.tipos is defined and r0.tipos else {} %}
-                            <tr data-tipo="vacunas" data-idx="{{ loop.index0 }}"
-                                data-enviado="{{ '1' if c.enviado else '0' }}"
-                                data-nombre="{{ c.nombre|e }}"
-                                data-mensaje="{{ c.mensaje_completo|e }}"
-                                class="{{ 'table-success' if c.enviado else '' }}">
-                                <td class="text-center">
-                                    <input type="radio" class="sel-row" name="sel-vacunas" value="{{ loop.index0 }}">
-                                    {{ '✅' if c.enviado else '⬜' }}
-                                </td>
-                                <td>{{ c.nombre }}</td>
-                                <td>{{ c.telefono_display }}</td>
-                                <td>{{ c.mascotas_txt }}</td>
-                                <td>{{ r0.nombre or '' }}</td>
-                                <td>{{ t0.nombre or '' }}</td>
-                                <td>{{ t0.fecha or '' }}</td>
-                            </tr>
-                            {% else %}
-                            <tr><td colspan="7" class="text-center text-secondary py-3">Sin clientes importados.</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- Convenios -->
-            <div class="tab-pane fade" id="tab-convenios" role="tabpanel">
-                <div class="table-responsive" id="scroll-convenios"
-                     style="max-height:calc(100vh - 260px);overflow:auto">
-                    <table class="table table-sm table-vcenter table-sticky-header tabla-sel" id="tabla-convenios">
-                        <thead>
-                            <tr>
-                                <th style="width:40px">✔</th>
-                                <th>Cliente</th>
-                                <th>Teléfono</th>
-                                <th>Mascota</th>
-                                <th>Folio</th>
-                                <th>Saldo</th>
-                                <th>Vencimiento</th>
-                                <th>Días</th>
-                                <th>Tipo</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for c in convenios %}
-                            <tr data-tipo="convenios" data-idx="{{ c.idx }}"
-                                data-enviado="{{ '1' if c.enviado else '0' }}"
-                                data-nombre="{{ c.propietario|e }}"
-                                data-mensaje="{{ c.mensaje|e }}"
-                                class="{{ 'table-success' if c.enviado else '' }}">
-                                <td class="text-center">
-                                    <input type="radio" class="sel-row" name="sel-convenios" value="{{ c.idx }}">
-                                    {{ '✅' if c.enviado else '⬜' }}
-                                </td>
-                                <td>{{ c.propietario }}</td>
-                                <td>{{ c.telefono }}</td>
-                                <td>{{ c.mascota }}</td>
-                                <td>{{ c.folio }}</td>
-                                <td>${{ "%.2f"|format(c.pendiente) }}</td>
-                                <td>{{ c.fecha_vencimiento }}</td>
-                                <td>{{ c.dias }}</td>
-                                <td>
-                                    {% if c.tipo == 'vencido' %}
-                                        <span class="badge bg-danger text-white">Vencido</span>
-                                    {% else %}
-                                        <span class="badge bg-warning text-dark">Por vencer</span>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% else %}
-                            <tr><td colspan="9" class="text-center text-secondary py-3">Sin convenios pendientes de recordatorio.</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- Libres (estructura idéntica a las demás) -->
-            <div class="tab-pane fade" id="tab-libres" role="tabpanel">
-                <div class="table-responsive" id="scroll-libres"
-                     style="max-height:calc(100vh - 260px);overflow:auto">
-                    <table class="table table-sm table-vcenter table-sticky-header tabla-sel" id="tabla-libres">
-                        <thead>
-                            <tr>
-                                <th style="width:40px">✔</th>
-                                <th>Cliente</th>
-                                <th>Teléfono</th>
-                                <th>
-                                    Mensaje {% if plantilla_activa.nombre %}
-                                    <span class="small text-muted">
-                                        ---> (Plantilla activa: <strong>{{ plantilla_activa.nombre }})</strong>
-                                    </span>
-                                    {% endif %}
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for c in libres %}
-                            <tr data-tipo="libres" data-idx="{{ c.idx }}"
-                                data-enviado="{{ '1' if c.enviado else '0' }}"
-                                data-nombre="{{ c.nombre|e }}"
-                                data-mensaje="{{ c.mensaje_completo|e }}"
-                                class="{{ 'table-success' if c.enviado else '' }}">
-                                <td class="text-center">
-                                    <input type="radio" class="sel-row" name="sel-libres" value="{{ c.idx }}">
-                                    {{ '✅' if c.enviado else '⬜' }}
-                                </td>
-                                <td>{{ c.nombre }}</td>
-                                <td>{{ c.telefono_display }}</td>
-                                <td class="text-truncate" style="max-width: 400px;">{{ c.mensaje_completo or '—' }}</td>
-                            </tr>
-                            {% else %}
-                            <tr><td colspan="4" class="text-center text-secondary py-3">
-                                No hay clientes libres. Usa <strong>Importar listas</strong> para cargar un Excel, o elige una plantilla en <strong>Más → Gestionar plantillas</strong>.
-                            </td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-        </div>
+<div class="card tabla-full" id="panel-citas">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
+            <thead><tr><th>Cliente</th><th>Teléfono</th><th>Mascotas</th><th>Mensaje</th><th>Estado</th><th class="text-end">Marcar</th></tr></thead>
+            <tbody>
+                {% for c in citas %}
+                {% set idx = loop.index0 %}
+                <tr class="fila-rec {{ 'opacity-50' if c.enviado else '' }}" style="cursor:pointer;"
+                    data-tipo="citas" data-idx="{{ idx }}" data-enviado="{{ 'enviado' if c.enviado else 'pendiente' }}"
+                    data-busqueda="{{ c.nombre }} {{ c.telefono_display }} {{ c.mascotas_txt }}"
+                    onclick="seleccionarFilaRec(this)">
+                    <td class="fw-semibold">{{ c.nombre }}</td>
+                    <td class="text-nowrap">{{ c.telefono_display }}</td>
+                    <td>{{ c.mascotas_txt }}</td>
+                    <td class="small text-muted" style="max-width: 380px; white-space: pre-line;">{{ c.mensaje_completo }}</td>
+                    <td><span class="badge {{ 'bg-success' if c.enviado else 'bg-warning' }}">{{ 'Enviado' if c.enviado else 'Pendiente' }}</span></td>
+                    <td class="text-end text-nowrap" onclick="event.stopPropagation()">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoRec('citas', {{ idx }}, {{ 'false' if c.enviado else 'true' }})">
+                            {{ 'Desmarcar' if c.enviado else 'Marcar' }}
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">Sin citas importadas.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 
-<!-- Modal Importar -->
-<div class="modal modal-blur fade" id="modalImportar" tabindex="-1" data-bs-backdrop="static">
-    <div class="modal-dialog modal-dialog-centered" role="document">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Importar listas</h5>
-                <button type="button" class="btn-close btn-sm" data-bs-dismiss="modal"></button>
-            </div>
-            <form id="form-importar" enctype="multipart/form-data">
-                <div class="modal-body">
-                    <p class="text-secondary">
-                        Puedes seleccionar varios archivos. Se detecta automáticamente si son de citas, vacunas o clientes libres.
-                    </p>
-                    <input type="file" class="form-control" name="files" multiple accept=".xlsx,.xls" required>
-                    <div id="import-result" class="mt-3 small"></div>
-                </div>
-                <div class="modal-footer">
-                    <button type="submit" class="btn btn-outline-primary btn-sm">Importar</button>
-                </div>
-            </form>
-        </div>
+<div class="card tabla-full d-none" id="panel-vacunas">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
+            <thead><tr><th>Cliente</th><th>Teléfono</th><th>Mascotas</th><th>Mensaje</th><th>Estado</th><th class="text-end">Marcar</th></tr></thead>
+            <tbody>
+                {% for c in vacunas %}
+                {% set idx = loop.index0 %}
+                <tr class="fila-rec {{ 'opacity-50' if c.enviado else '' }}" style="cursor:pointer;"
+                    data-tipo="vacunas" data-idx="{{ idx }}" data-enviado="{{ 'enviado' if c.enviado else 'pendiente' }}"
+                    data-busqueda="{{ c.nombre }} {{ c.telefono_display }} {{ c.mascotas_txt }}"
+                    onclick="seleccionarFilaRec(this)">
+                    <td class="fw-semibold">{{ c.nombre }}</td>
+                    <td class="text-nowrap">{{ c.telefono_display }}</td>
+                    <td>{{ c.mascotas_txt }}</td>
+                    <td class="small text-muted" style="max-width: 380px; white-space: pre-line;">{{ c.mensaje_completo }}</td>
+                    <td><span class="badge {{ 'bg-success' if c.enviado else 'bg-warning' }}">{{ 'Enviado' if c.enviado else 'Pendiente' }}</span></td>
+                    <td class="text-end text-nowrap" onclick="event.stopPropagation()">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoRec('vacunas', {{ idx }}, {{ 'false' if c.enviado else 'true' }})">
+                            {{ 'Desmarcar' if c.enviado else 'Marcar' }}
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">Sin vacunas importadas.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 
-<!-- Modal Ver Mensaje -->
-<div class="modal-propio" id="modalMensaje">
-    <div class="caja">
-        <header>
-            <strong id="msg-title">Mensaje</strong>
-            <button type="button" class="cerrar" id="msg-cerrar">×</button>
-        </header>
-        <div class="cuerpo" id="msg-body"></div>
-        <footer>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="btn-copiar-msg">Copiar</button>
-        </footer>
+<div class="card tabla-full d-none" id="panel-convenios">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
+            <thead><tr><th>Cliente</th><th>Teléfono</th><th>Folio / Mascota</th><th class="text-end">Saldo</th><th>Mensaje</th><th>Estado</th><th class="text-end">Marcar</th></tr></thead>
+            <tbody>
+                {% for c in convenios %}
+                <tr class="fila-rec {{ 'opacity-50' if c.enviado else '' }}" style="cursor:pointer;"
+                    data-tipo="convenios" data-idx="{{ c.idx }}" data-enviado="{{ 'enviado' if c.enviado else 'pendiente' }}"
+                    data-busqueda="{{ c.propietario }} {{ c.telefono }} {{ c.folio }} {{ c.mascota }}"
+                    onclick="seleccionarFilaRec(this)">
+                    <td class="fw-semibold">{{ c.propietario }}</td>
+                    <td class="text-nowrap">{{ c.telefono }}</td>
+                    <td>{{ c.folio }} · {{ c.mascota }}</td>
+                    <td class="monto text-danger fw-semibold">{{ c.pendiente | moneda }}</td>
+                    <td class="small text-muted" style="max-width: 340px; white-space: pre-line;">{{ c.mensaje }}</td>
+                    <td><span class="badge {{ 'bg-success' if c.enviado else 'bg-warning' }}">{{ 'Enviado' if c.enviado else 'Pendiente' }}</span></td>
+                    <td class="text-end text-nowrap" onclick="event.stopPropagation()">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoConvRec({{ c.idx }}, {{ 'false' if c.enviado else 'true' }})">{{ 'Desmarcar' if c.enviado else 'Marcar' }}</button>
+                        <button class="btn btn-sm btn-outline-danger" title="Descartar" onclick="descartarConvRec({{ c.idx }})"><i class="ti ti-x"></i></button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">Sin alertas de convenios pendientes.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 
-<!-- Modal Plantillas -->
-<dialog id="modal-plantillas" style="max-width: 860px; width: 92vw;">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-layout-list me-1" style="font-size: 1.15rem;"></i> Plantillas</h5>
-            <button type="button" class="btn-close btn-sm"
-                    onclick="document.getElementById('modal-plantillas').close()"></button>
-        </div>
-        <div class="modal-body" style="max-height: 70vh; overflow: auto;">
-            <div class="row g-0" style="min-height: 50vh;">
-                <div class="col-md-4 border-end d-flex flex-column" style="max-height: 60vh;">
-                    <div class="p-2 border-bottom d-flex justify-content-between align-items-center">
-                        <strong class="small text-uppercase text-secondary">Plantillas</strong>
-                        <button class="btn btn-sm btn-outline-primary" id="btn-nueva-plantilla">+ Nueva</button>
-                    </div>
-                    <ul class="list-group list-group-flush flex-grow-1" id="lista-plantillas" style="overflow: auto;">
-                        <li class="list-group-item text-muted small">Cargando…</li>
-                    </ul>
-                </div>
-                <div class="col-md-8 p-3">
-                    <div id="editor-plantilla-vacio" class="text-center text-muted py-5">
-                        Selecciona una plantilla o crea una nueva.
-                    </div>
-                    <form id="form-plantilla" class="d-none">
-                        <input type="hidden" id="plantilla-id">
-                        <div class="mb-3">
-                            <label class="form-label">Nombre</label>
-                            <input type="text" class="form-control" id="plantilla-nombre" required>
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label">Mensaje</label>
-                            <textarea class="form-control" id="plantilla-cuerpo" rows="8" required
-                                      placeholder="Hola {nombre}, te recordamos que {mascota} tiene cita..."></textarea>
-                            <div class="form-text">
-                                Variables:
-                                <code>{nombre}</code> <code>{mascota}</code>
-                                <code>{telefono}</code> <code>{sucursal}</code> <code>{fecha}</code>
-                            </div>
-                        </div>
-                        <div class="d-flex gap-2">
-                            <button type="submit" class="btn btn-outline-primary btn-sm">Guardar</button>
-                            <button type="button" class="btn btn-outline-primary btn-sm" id="btn-usar-plantilla-desde-modal">
-                                <i class="ti ti-send me-1" style="font-size: 1.15rem;"></i> Usar esta plantilla
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
+<div class="card tabla-full d-none" id="panel-libres">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
+            <thead><tr><th>Cliente</th><th>Teléfono</th><th>Mensaje renderizado</th><th>Estado</th><th class="text-end">Marcar</th></tr></thead>
+            <tbody>
+                {% for c in libres %}
+                <tr class="fila-rec {{ 'opacity-50' if c.enviado else '' }}" style="cursor:pointer;"
+                    data-tipo="libres" data-idx="{{ c.idx }}" data-enviado="{{ 'enviado' if c.enviado else 'pendiente' }}"
+                    data-busqueda="{{ c.nombre }} {{ c.telefono_display }}"
+                    onclick="seleccionarFilaRec(this)">
+                    <td class="fw-semibold">{{ c.nombre }}</td>
+                    <td class="text-nowrap">{{ c.telefono_display }}</td>
+                    <td class="small text-muted" style="max-width: 400px; white-space: pre-line;">{{ c.mensaje_completo }}</td>
+                    <td><span class="badge {{ 'bg-success' if c.enviado else 'bg-warning' }}">{{ 'Enviado' if c.enviado else 'Pendiente' }}</span></td>
+                    <td class="text-end text-nowrap" onclick="event.stopPropagation()">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoRec('libres', {{ c.idx }}, {{ 'false' if c.enviado else 'true' }})">
+                            {{ 'Desmarcar' if c.enviado else 'Marcar' }}
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-4">Sin clientes libres importados.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
-</dialog>
+</div>
+
+{% call ui.modal("modal-importar-rec", "Importar Excel de Recordatorios", "sm") %}
+    <form method="post" action="/recordatorios/importar" enctype="multipart/form-data" class="row g-2">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Archivo Excel (.xlsx / .xls) *</label>
+            <input type="file" name="archivo" accept=".xlsx,.xls" required class="form-control form-control-sm">
+            <div class="form-text small">Detecta automáticamente si es Citas, Vacunas o Clientes Libres.</div>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-primary">Importar</button>
+        </div>
+    </form>
+{% endcall %}
+
+{% call ui.modal("modal-plantillas-rec", "Plantillas para Clientes Libres", "lg") %}
+    <div id="lista-plantillas-libres" class="mb-3">Cargando...</div>
+    <hr class="my-2">
+    <form id="form-nueva-plantilla-rec" class="row g-2">
+        <input type="hidden" id="pl-id" value="">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Nombre de la plantilla *</label>
+            <input type="text" id="pl-nombre" required placeholder="Ej. Campaña Desparasitación" class="form-control form-control-sm">
+        </div>
+        <div class="col-12">
+            <label class="form-label small fw-bold">Cuerpo del mensaje *</label>
+            <textarea id="pl-cuerpo" rows="3" required placeholder="Hola {nombre}, en {clinica}..." class="form-control form-control-sm"></textarea>
+            <div class="form-text small">Variables disponibles: <code>{nombre}</code>, <code>{clinica}</code></div>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="limpiarFormPlantilla()">Limpiar</button>
+            <button type="submit" class="btn btn-sm btn-primary">Guardar plantilla</button>
+        </div>
+    </form>
+{% endcall %}
 {% endblock %}
 
 {% block scripts %}
 <script>
-(function(){
-    // ============================================================
-    // Stats por pestaña
-    // ============================================================
-    const STATS_TAB = {
-        citas:     { enviados: {{ stats.citas_enviados }},     total: {{ stats.citas_total }} },
-        vacunas:   { enviados: {{ stats.vacunas_enviados }},   total: {{ stats.vacunas_total }} },
-        convenios: { enviados: {{ stats.convenios_enviados }}, total: {{ stats.convenios_total }} },
-        libres:    { enviados: {{ stats.libres_enviados }},    total: {{ stats.libres_total }} },
-    };
+let tabActualRec = "citas";
+let filaSeleccionadaRec = null;
 
-    function actualizarStatsTab(tab) {
-        const el = document.getElementById('stats-tab');
-        if (!el) return;
-        const s = STATS_TAB[tab] || { enviados: 0, total: 0 };
-        const pendientes = s.total - s.enviados;
-        el.textContent = `Enviados: ${s.enviados} | Pendientes: ${pendientes}`;
-        el.className = 'badge ms-1';
-        if (pendientes === 0 && s.total > 0)      el.classList.add('bg-success-lt', 'text-success');
-        else if (pendientes > 0)                  el.classList.add('bg-info-lt', 'text-info');
-        else                                      el.classList.add('bg-secondary-lt', 'text-secondary');
-    }
+function seleccionarFilaRec(tr) {
+    document.querySelectorAll("tr.fila-rec.table-primary").forEach((r) => r.classList.remove("table-primary"));
+    tr.classList.add("table-primary");
+    filaSeleccionadaRec = tr;
+}
 
-    // ============================================================
-    // Persistencia UI
-    // ============================================================
-    const LS_KEY = 'vetsuite.recordatorios.ui';
-    const LS_PLANTILLA = 'vetsuite.recordatorios.plantilla_libres';
-    const cargarUI = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch(e){ return {}; } };
-    const guardarUI = (patch) => {
-        const actual = cargarUI();
-        localStorage.setItem(LS_KEY, JSON.stringify({ ...actual, ...patch }));
-    };
-    const ui = cargarUI();
-    const plantillaActivaId = () => {
-        const v = localStorage.getItem(LS_PLANTILLA);
-        return v ? parseInt(v, 10) : 0;
-    };
-    const setPlantillaActivaId = (id) => {
-        if (id) localStorage.setItem(LS_PLANTILLA, String(id));
-        else localStorage.removeItem(LS_PLANTILLA);
-    };
-
-    // Restaurar tab activo
-    if (['vacunas','convenios','libres'].includes(ui.tab)) {
-        const btn = document.getElementById('tab-btn-' + ui.tab);
-        if (btn && window.bootstrap && bootstrap.Tab) new bootstrap.Tab(btn).show();
-    }
-
-    function actualizarBotonesPorTab(tab) {
-        // Convenios
-        const esConv = tab === 'convenios';
-        document.getElementById('btn-regenerar-convenios').classList.toggle('d-none', !esConv);
-        document.getElementById('btn-descartar-convenio').classList.toggle('d-none', !esConv);
-        document.getElementById('separador-convenios').classList.toggle('d-none', !esConv);
-
-        // Libres
-        const esLibres = tab === 'libres';
-        document.getElementById('btn-gestionar-plantillas').classList.toggle('d-none', !esLibres);
-        document.getElementById('separador-libres').classList.toggle('d-none', !esLibres);
-    }
-
-    document.querySelectorAll('[data-bs-toggle="tab"]').forEach(btn => {
-        btn.addEventListener('shown.bs.tab', (e) => {
-            const tab = e.target.getAttribute('data-bs-target').replace('#tab-', '');
-            guardarUI({ tab });
-            actualizarBotonesPorTab(tab);
-            actualizarStatsTab(tab);
-        });
+function cambiarTabRec(tab, btn) {
+    tabActualRec = tab;
+    filaSeleccionadaRec = null;
+    document.querySelectorAll("tr.fila-rec.table-primary").forEach((r) => r.classList.remove("table-primary"));
+    document.querySelectorAll("#tabs-rec .nav-link").forEach((el) => el.classList.remove("active"));
+    btn.classList.add("active");
+    ["citas", "vacunas", "convenios", "libres"].forEach((t) => {
+        document.getElementById(`panel-${t}`).classList.toggle("d-none", t !== tab);
     });
+    document.getElementById("wrap-plantilla-libres").classList.toggle("d-none", tab !== "libres");
+    if (tab === "libres") cargarSelectPlantillasLibres();
+    filtrarRec();
+}
 
-    const tabInicial = (ui.tab || 'citas');
-    actualizarBotonesPorTab(tabInicial);
-    actualizarStatsTab(tabInicial);
+function filtrarRec() {
+    const q = document.getElementById("buscador-rec").value.trim().toLowerCase();
+    const est = document.getElementById("filtro-enviado-rec").value;
+    const panel = document.getElementById(`panel-${tabActualRec}`);
+    if (!panel) return;
 
-    // Scroll por tabla
-    function restaurarScroll(id) {
-        const el = document.getElementById(id);
-        if (!el) return;
-        const key = 'scroll.' + id;
-        setTimeout(() => { el.scrollTop = ui[key] || 0; }, 50);
-        el.addEventListener('scroll', () => { guardarUI({ [key]: el.scrollTop }); }, { passive: true });
-    }
-    ['scroll-citas','scroll-vacunas','scroll-convenios','scroll-libres'].forEach(restaurarScroll);
-
-    window.addEventListener('scroll', () => { guardarUI({ pageScroll: window.scrollY }); }, { passive: true });
-    window.addEventListener('load', () => { if (ui.pageScroll) window.scrollTo(0, ui.pageScroll); });
-
-    // Sucursal
-    document.getElementById('select-sucursal')?.addEventListener('change', () => {
-        document.getElementById('form-sucursal').submit();
+    panel.querySelectorAll("tr.fila-rec").forEach((tr) => {
+        const matchQ = !q || (tr.dataset.busqueda || "").toLowerCase().includes(q);
+        const matchEst = !est || tr.dataset.enviado === est;
+        tr.style.display = matchQ && matchEst ? "" : "none";
     });
+}
 
-    // ============================================================
-    // Importar
-    // ============================================================
-    const formImport = document.getElementById('form-importar');
-    const btnImportar = formImport?.querySelector('button[type="submit"]');
-    const importResult = document.getElementById('import-result');
+async function enviarSeleccionadoRec(btn) {
+    const panel = document.getElementById(`panel-${tabActualRec}`);
+    let objetivo = filaSeleccionadaRec && panel.contains(filaSeleccionadaRec) && filaSeleccionadaRec.style.display !== "none"
+        ? filaSeleccionadaRec
+        : Array.from(panel.querySelectorAll("tr.fila-rec")).find((tr) => tr.style.display !== "none" && tr.dataset.enviado === "pendiente");
 
-    formImport?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!btnImportar) return;
-
-        // Deshabilita y oculta el botón mientras se procesa
-        btnImportar.disabled = true;
-        btnImportar.classList.add('d-none');
-        importResult.textContent = "Importando…";
-
-        try {
-            const res = await fetch('/recordatorios/importar', {method:'POST', body: new FormData(formImport)});
-            const data = await res.json();
-            importResult.innerHTML = (data.resumen || []).map(r => `<div>${r}</div>`).join('');
-
-            // Recarga la página para reflejar los nuevos datos, pero el modal
-            // ya no muestra el botón de importar. El cierre es manual del usuario.
-            setTimeout(() => window.location.reload(), 1200);
-
-        } catch (err) {
-            // En error, restauramos el botón para permitir reintentar
-            btnImportar.disabled = false;
-            btnImportar.classList.remove('d-none');
-            importResult.innerHTML = `<div class="text-danger">Error: ${err}</div>`;
-        }
-    });
-
-    // Al abrir el modal, restaurar el botón y limpiar el resultado
-    document.getElementById('modalImportar')?.addEventListener('show.bs.modal', () => {
-        if (!btnImportar) return;
-        btnImportar.disabled = false;
-        btnImportar.classList.remove('d-none');
-        importResult.innerHTML = "";
-        formImport.reset();
-    });
-
-    // ============================================================
-    // Selección fila + Enviar/Desmarcar
-    // ============================================================
-    const btnAccion = document.getElementById('btn-accion');
-    let seleccion = null;
-
-    function limpiarSeleccion() {
-        document.querySelectorAll('.tabla-sel tbody tr.fila-sel').forEach(tr => tr.classList.remove('fila-sel'));
-        document.querySelectorAll('.sel-row').forEach(r => r.checked = false);
-        seleccion = null;
-        actualizarBoton();
+    if (!objetivo) {
+        VetUI.toast("No hay registros pendientes seleccionados en esta pestaña.", "warn");
+        return;
     }
 
-    function actualizarBoton() {
-        const btnDesc = document.getElementById('btn-descartar-convenio');
-        if (!seleccion) {
-            btnAccion.disabled = true;
-            btnAccion.innerHTML = '<i class="ti ti-brand-whatsapp me-1" style="font-size: 1.15rem;"></i> Enviar';
-            btnAccion.className = 'btn btn-outline-success btn-sm';
-            if (btnDesc) btnDesc.disabled = true;
-            return;
-        }
-        const enviado = seleccion.fila.dataset.enviado === '1';
-        btnAccion.disabled = false;
-        if (enviado) {
-            btnAccion.innerHTML = '<i class="ti ti-arrow-back-up me-1" style="font-size: 1.15rem;"></i> Desmarcar';
-            btnAccion.className = 'btn btn-outline-warning btn-sm';
+    seleccionarFilaRec(objetivo);
+    const tipo = objetivo.dataset.tipo;
+    const idx = objetivo.dataset.idx;
+
+    try {
+        let urlApi = "";
+        if (tipo === "convenios") {
+            urlApi = `/recordatorios/convenios/enviar/${idx}`;
         } else {
-            btnAccion.innerHTML = '<i class="ti ti-brand-whatsapp me-1" style="font-size: 1.15rem;"></i> Enviar';
-            btnAccion.className = 'btn btn-outline-success btn-sm';
+            const plId = document.getElementById("select-plantilla-libre")?.value || "";
+            const qs = tipo === "libres" && plId ? `?plantilla_id=${plId}` : "";
+            urlApi = `/recordatorios/enviar/${tipo}/${idx}${qs}`;
         }
-        if (btnDesc) btnDesc.disabled = !(seleccion.tipo === 'convenios' && !enviado);
+        const res = await VetUI.api(urlApi, { method: "POST" }, btn);
+        if (!res) return;
+        window.open(res.url, "_blank");
+        VetUI.toast("WhatsApp abierto", "ok", 1800);
+        setTimeout(() => location.reload(), 900);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
     }
+}
 
-    document.querySelectorAll('.tabla-sel tbody tr[data-idx]').forEach(tr => {
-        tr.addEventListener('click', (ev) => {
-            if (ev.target.classList.contains('sel-row')) return;
-            const radio = tr.querySelector('.sel-row');
-            if (!radio) return;
-            if (seleccion && seleccion.fila === tr) { limpiarSeleccion(); return; }
-            limpiarSeleccion();
-            radio.checked = true;
-            tr.classList.add('fila-sel');
-            seleccion = { tipo: tr.dataset.tipo, idx: parseInt(tr.dataset.idx, 10), fila: tr };
-            actualizarBoton();
-        });
-        tr.addEventListener('dblclick', (ev) => {
-            ev.preventDefault();
-            abrirModal('Mensaje para ' + (tr.dataset.nombre || ''), tr.dataset.mensaje || '');
-        });
-    });
+async function toggleEnviadoRec(tipo, idx, enviado) {
+    const ruta = enviado ? "marcar" : "desmarcar";
+    await VetUI.api(`/recordatorios/${ruta}/${tipo}/${idx}`, { method: "POST" });
+    location.reload();
+}
 
-    btnAccion.addEventListener('click', async () => {
-        if (!seleccion) return;
-        const { tipo, idx, fila } = seleccion;
-        const enviado = fila.dataset.enviado === '1';
-        const qsPlantilla = tipo === 'libres' ? `?plantilla_id=${plantillaActivaId()}` : '';
+async function toggleEnviadoConvRec(idx, enviado) {
+    const ruta = enviado ? "marcar" : "desmarcar";
+    await VetUI.api(`/recordatorios/convenios/${ruta}/${idx}`, { method: "POST" });
+    location.reload();
+}
 
-        if (enviado) {
-            await fetch(`/recordatorios/desmarcar/${tipo}/${idx}`, {method:'POST'});
-            window.location.reload();
-            return;
-        }
-        try {
-            const res = await fetch(`/recordatorios/whatsapp/${tipo}/${idx}${qsPlantilla}`);
-            const data = await res.json();
-            if (!data.ok) { alert(data.error || 'Error al obtener el mensaje'); return; }
-            try { await navigator.clipboard.writeText(data.mensaje); } catch(e) {}
-            window.open(data.url, '_blank');
-            await fetch(`/recordatorios/marcar/${tipo}/${idx}${qsPlantilla}`, {method:'POST'});
-            window.location.reload();
-        } catch (err) { alert('Error: ' + err); }
-    });
+async function descartarConvRec(idx) {
+    if (!confirm("¿Descartar este recordatorio de convenio?")) return;
+    await VetUI.api(`/recordatorios/convenios/descartar/${idx}`, { method: "POST" });
+    location.reload();
+}
 
-    // ============================================================
-    // Convenios: regenerar / descartar
-    // ============================================================
-    async function regenerarConvenios() {
-        const btn = document.getElementById('btn-regenerar-convenios');
-        const htmlOrig = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Generando...';
-        try {
-            const r = await fetch('/recordatorios/convenios/regenerar', {method: 'POST'});
-            const data = await r.json();
-            if (data.ok) {
-                alert(`Regeneración completa.\nNuevos: ${data.nuevos}\nOmitidos: ${data.omitidos}\nTotal: ${data.total}`);
-                window.location.reload();
-            } else {
-                alert('Error: ' + (data.error || 'desconocido'));
-                btn.disabled = false; btn.innerHTML = htmlOrig;
-            }
-        } catch (err) {
-            alert('Error de red: ' + err);
-            btn.disabled = false; btn.innerHTML = htmlOrig;
-        }
-    }
-    window.regenerarConvenios = regenerarConvenios;
+async function regenerarConveniosRec() {
+    VetUI.cerrarMenusMas();
+    const res = await VetUI.api("/recordatorios/convenios/regenerar", { method: "POST" });
+    VetUI.toast(`Convenios actualizados (${res.total || 0})`, "ok");
+    setTimeout(() => location.reload(), 700);
+}
 
-    async function descartarConvenioSeleccionado() {
-        if (!seleccion || seleccion.tipo !== 'convenios') {
-            alert('Selecciona un mensaje de la pestaña Convenios primero.');
-            return;
-        }
-        if (!confirm('¿Descartar este mensaje? No se regenerará hoy. Mañana podría aparecer uno nuevo si el convenio sigue vencido.')) return;
-        try {
-            const r = await fetch(`/recordatorios/convenios/descartar/${seleccion.idx}`, {method: 'POST'});
-            const data = await r.json();
-            if (data.ok) window.location.reload();
-            else alert(data.error || 'No se pudo descartar.');
-        } catch (err) { alert('Error de red: ' + err); }
-    }
-    window.descartarConvenioSeleccionado = descartarConvenioSeleccionado;
+async function confirmarResetRec() {
+    VetUI.cerrarMenusMas();
+    if (!confirm("¿Borrar todas las listas importadas y el historial de envíos?")) return;
+    await VetUI.api("/recordatorios/reset", { method: "POST" });
+    location.reload();
+}
 
-    // ============================================================
-    // Modal mensaje
-    // ============================================================
-    const modal = document.getElementById('modalMensaje');
-    const msgTitle = document.getElementById('msg-title');
-    const msgBody = document.getElementById('msg-body');
-    let ultimoMensaje = '';
-    function abrirModal(titulo, texto) {
-        ultimoMensaje = texto;
-        msgTitle.textContent = titulo;
-        msgBody.textContent = texto;
-        modal.classList.add('abierto');
-    }
-    function cerrarModal() { modal.classList.remove('abierto'); }
-    document.getElementById('msg-cerrar').addEventListener('click', cerrarModal);
-    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarModal(); });
-    document.getElementById('btn-copiar-msg').addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(ultimoMensaje); } catch(e) {}
-    });
+async function cargarSelectPlantillasLibres() {
+    const res = await VetUI.api("/recordatorios/plantillas");
+    const sel = document.getElementById("select-plantilla-libre");
+    const actual = sel.value;
+    sel.innerHTML = (res.plantillas || []).map((p) =>
+        `<option value="${p.id}" ${String(p.id) === String(actual) ? "selected" : ""}>${VetUI.escapeHtml(p.nombre)}</option>`
+    ).join("");
+}
 
-    // ============================================================
-    // Plantillas (modal)
-    // ============================================================
-    const listaPlantillas      = document.getElementById('lista-plantillas');
-    const editorVacio          = document.getElementById('editor-plantilla-vacio');
-    const formPlantilla        = document.getElementById('form-plantilla');
-    const inputPlantillaId     = document.getElementById('plantilla-id');
-    const inputPlantillaNombre = document.getElementById('plantilla-nombre');
-    const textareaPlantilla    = document.getElementById('plantilla-cuerpo');
+function cambiarPlantillaLibre(id) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("plantilla_id", id);
+    window.location.href = url.toString();
+}
 
-    let plantillasCache = [];
+async function abrirModalPlantillas() {
+    VetUI.cerrarMenusMas();
+    VetUI.abrirModal("modal-plantillas-rec");
+    const res = await VetUI.api("/recordatorios/plantillas");
+    const cont = document.getElementById("lista-plantillas-libres");
+    cont.innerHTML = (res.plantillas || []).map((p) => `
+        <div class="d-flex justify-content-between align-items-start border rounded p-2 mb-1 small">
+            <div>
+                <div class="fw-bold">${VetUI.escapeHtml(p.nombre)}</div>
+                <div class="text-muted">${VetUI.escapeHtml(p.cuerpo)}</div>
+            </div>
+            <div class="d-flex gap-1">
+                <button class="btn btn-sm btn-outline-primary" onclick='editarPlantillaRec(${JSON.stringify(p)})'><i class="ti ti-edit"></i></button>
+                <button class="btn btn-sm btn-outline-danger" onclick="eliminarPlantillaRec(${p.id})"><i class="ti ti-trash"></i></button>
+            </div>
+        </div>`).join("") || '<div class="text-muted small">Sin plantillas registradas.</div>';
+}
 
-    async function cargarPlantillas() {
-        if (!listaPlantillas) return;
-        listaPlantillas.innerHTML = '<li class="list-group-item text-muted small">Cargando…</li>';
-        try {
-            const r = await fetch('/recordatorios/plantillas', {cache: 'no-store'});
-            const data = await r.json();
-            plantillasCache = data.items || [];
-            pintarListaPlantillas();
-        } catch (e) {
-            listaPlantillas.innerHTML = '<li class="list-group-item text-danger small">Error</li>';
-        }
-    }
+function editarPlantillaRec(p) {
+    document.getElementById("pl-id").value = p.id;
+    document.getElementById("pl-nombre").value = p.nombre;
+    document.getElementById("pl-cuerpo").value = p.cuerpo;
+}
 
-    function pintarListaPlantillas() {
-        if (!listaPlantillas) return;
-        listaPlantillas.innerHTML = '';
-        if (!plantillasCache.length) {
-            listaPlantillas.innerHTML = '<li class="list-group-item text-muted small">Sin plantillas aún.</li>';
-            return;
-        }
-        const activa = plantillaActivaId();
-        plantillasCache.forEach(p => {
-            const li = document.createElement('li');
-            li.className = 'list-group-item d-flex justify-content-between align-items-center'
-                         + (p.id === activa ? ' bg-primary-lt' : '');
-            li.innerHTML = `
-                <button class="btn btn-link p-0 text-start flex-grow-1 text-decoration-none"
-                        data-id="${p.id}" data-accion="editar">
-                    <span class="fw-medium">${p.nombre}</span>
-                    ${p.id === activa ? '<span class="badge bg-primary text-white ms-2">Activa</span>' : ''}
-                </button>
-                <button class="btn btn-sm btn-outline-danger ms-2"
-                        data-id="${p.id}" data-accion="borrar" title="Borrar">
-                    <i class="ti ti-trash" style="font-size: 1.15rem;"></i>
-                </button>`;
-            listaPlantillas.appendChild(li);
-        });
-    }
+function limpiarFormPlantilla() {
+    document.getElementById("pl-id").value = "";
+    document.getElementById("pl-nombre").value = "";
+    document.getElementById("pl-cuerpo").value = "";
+}
 
-    function abrirEditor(plantilla = null) {
-        editorVacio.classList.add('d-none');
-        formPlantilla.classList.remove('d-none');
-        if (plantilla) {
-            inputPlantillaId.value     = plantilla.id;
-            inputPlantillaNombre.value = plantilla.nombre;
-            textareaPlantilla.value    = plantilla.cuerpo;
-        } else {
-            inputPlantillaId.value = '';
-            inputPlantillaNombre.value = '';
-            textareaPlantilla.value = '';
-        }
-        inputPlantillaNombre.focus();
-    }
-    function cerrarEditor() {
-        formPlantilla.classList.add('d-none');
-        editorVacio.classList.remove('d-none');
-    }
+document.getElementById("form-nueva-plantilla-rec").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("pl-id").value;
+    const fd = new FormData();
+    fd.append("nombre", document.getElementById("pl-nombre").value);
+    fd.append("cuerpo", document.getElementById("pl-cuerpo").value);
+    const url = id ? `/recordatorios/plantillas/${id}/editar` : "/recordatorios/plantillas/nueva";
+    await VetUI.api(url, { method: "POST", body: fd });
+    limpiarFormPlantilla();
+    abrirModalPlantillas();
+    VetUI.toast("Plantilla guardada", "ok");
+});
 
-    function abrirModalPlantillas() {
-        document.getElementById('modal-plantillas').showModal();
-        cargarPlantillas();
-    }
+async function eliminarPlantillaRec(id) {
+    if (!confirm("¿Eliminar esta plantilla?")) return;
+    await VetUI.api(`/recordatorios/plantillas/${id}/eliminar`, { method: "POST" });
+    abrirModalPlantillas();
+}
 
-    document.getElementById('btn-gestionar-plantillas')?.addEventListener('click', abrirModalPlantillas);
-    document.getElementById('btn-cambiar-plantilla')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        abrirModalPlantillas();
-    });
-
-    document.getElementById('btn-cambiar-plantilla')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        document.getElementById('modal-plantillas').showModal();
-        cargarPlantillas();
-    });
-
-    document.getElementById('btn-nueva-plantilla')?.addEventListener('click', () => abrirEditor(null));
-
-    listaPlantillas?.addEventListener('click', async (e) => {
-        const btn = e.target.closest('button[data-accion]');
-        if (!btn) return;
-        const id = parseInt(btn.dataset.id, 10);
-        const p = plantillasCache.find(x => x.id === id);
-        if (!p) return;
-        if (btn.dataset.accion === 'editar') {
-            abrirEditor(p);
-        } else if (btn.dataset.accion === 'borrar') {
-            if (!confirm(`¿Borrar la plantilla "${p.nombre}"?`)) return;
-            const r = await fetch(`/recordatorios/plantillas/${id}`, {method: 'DELETE'});
-            if (r.ok) {
-                if (plantillaActivaId() === id) setPlantillaActivaId(null);
-                await cargarPlantillas();
-                cerrarEditor();
-            }
-        }
-    });
-
-    formPlantilla?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const id = inputPlantillaId.value;
-        const payload = {
-            nombre: inputPlantillaNombre.value.trim(),
-            cuerpo: textareaPlantilla.value.trim(),
-        };
-        if (!payload.nombre || !payload.cuerpo) return;
-        const url    = id ? `/recordatorios/plantillas/${id}` : '/recordatorios/plantillas';
-        const method = id ? 'PUT' : 'POST';
-        const r = await fetch(url, {
-            method,
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(payload),
-        });
-        if (r.ok) {
-            const data = await r.json();
-            if (!id && data.id) setPlantillaActivaId(data.id);
-            await cargarPlantillas();
-            cerrarEditor();
-        } else {
-            alert('No se pudo guardar');
-        }
-    });
-
-    document.getElementById('btn-usar-plantilla-desde-modal')?.addEventListener('click', () => {
-        const pid = inputPlantillaId.value;
-        if (!pid) { alert('Guarda la plantilla primero.'); return; }
-        setPlantillaActivaId(pid);
-        document.getElementById('modal-plantillas').close();
-        window.location = `/recordatorios?plantilla_libres=${pid}`;
-    });
-
-    document.getElementById('btn-generar-reporte')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        const pid = plantillaActivaId();   // función que ya tienes
-        window.location = `/recordatorios/excel${pid ? '?plantilla_id=' + pid : ''}`;
-    });
-
-    // ============================================================
-    // Init
-    // ============================================================
-    cargarPlantillas();
-    actualizarBoton();
-
-    // Reset (NO borra plantillas)
-    window.confirmarResetYLimpiar = function(event) {
-        if (!confirm('⚠️ RESET TOTAL DE RECORDATORIOS\n\nSe borran:\n• Citas / Vacunas / Convenios\n• Clientes libres\n• Historial\n• Reportes\n\nLas plantillas se conservan.\n\n¿Continuar?')) {
-            event.preventDefault(); return false;
-        }
-        if (!confirm('ÚLTIMA CONFIRMACIÓN\n\n¿Estás SEGURO?')) {
-            event.preventDefault(); return false;
-        }
-        localStorage.removeItem(LS_KEY);
-        localStorage.removeItem(LS_PLANTILLA);
-        return true;
-    };
-})();
+filtrarRec();
 </script>
 {% endblock %}

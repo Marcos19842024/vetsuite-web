@@ -1,62 +1,62 @@
 # -*- coding: utf-8 -*-
-"""
-shared/rutas.py
-Fuente única de verdad para las rutas de archivos del proyecto.
-
-Todo el código debe importar de aquí en vez de hardcodear
-Path(__file__).parent / "...", que se rompe cuando el archivo se mueve
-de carpeta.
-"""
+"""Fuente única de verdad para las rutas de archivos y carpetas de VetSuite Web."""
 from pathlib import Path
 
-# Raíz del proyecto = carpeta que contiene main.py, shared/, json/, etc.
 ROOT = Path(__file__).resolve().parent.parent
 
-# Carpetas base
+# Carpetas principales
 JSON_DIR = ROOT / "json"
 UPLOADS_DIR = ROOT / "uploads"
 DB_FILE = ROOT / "vetsuite.db"
+
+# Subcarpetas de uploads
+INGRESOS_DIR = UPLOADS_DIR / "ingresos"
+EGRESOS_DIR = UPLOADS_DIR / "egresos"
+EGRESOS_CONTABILIDAD_DIR = EGRESOS_DIR / "contabilidad"
+SAT_HISTORIAL_DIR = EGRESOS_DIR / "_sat_historial"
+EFIRMA_DIR = UPLOADS_DIR / "efirma"
+CORTE_SEMANAL_DIR = UPLOADS_DIR / "corte_semanal"
+SERVICIOS_EXTERNOS_DIR = UPLOADS_DIR / "servicios_externos"
+RECORDATORIOS_DIR = UPLOADS_DIR / "recordatorios"
 CONVENIOS_DIR = UPLOADS_DIR / "convenios"
+CPC_DIR = UPLOADS_DIR / "cpc"
 
-# JSON de configuración (read-write desde la app)
+# Archivos JSON de configuración
+JOBS_STATE = JSON_DIR / "jobs_state.json"
+IP_PERMISOS = JSON_DIR / "ip_permisos.json"
 
-# --- Jobs ---
-JOBS_STATE                = JSON_DIR / "jobs_state.json"
+# Ingresos
+CATALOGO_QVET = JSON_DIR / "catalogo_qvet.json"
+CATEGORIAS_MANUALES = JSON_DIR / "categorias_manuales.json"
+GMAIL_CONFIG = JSON_DIR / "gmail_config.json"
 
-# --- Admin_Ips ---
-IP_PERMISOS               = JSON_DIR / "ip_permisos.json"
+# Egresos
+EGRESOS_CONFIG = JSON_DIR / "egresos_config.json"
+PROVEEDORES_SUCURSAL = JSON_DIR / "proveedores_sucursal.json"
+PROVEEDORES_TC = JSON_DIR / "proveedores_tc.json"
+OBSERVACIONES_EGRESOS = JSON_DIR / "observaciones_egresos.json"
+SOLICITUD_SAT_ACTIVA = JSON_DIR / "solicitud_sat_activa.json"
 
-# --- Ingresos ---
-CATALOGO_QVET             = JSON_DIR / "catalogo_qvet.json"
-CATEGORIAS_MANUALES       = JSON_DIR / "categorias_manuales.json"
-GMAIL_CONFIG              = JSON_DIR / "gmail_config.json"
-
-# --- Egresos ---
-EGRESOS_CONFIG            = JSON_DIR / "egresos_config.json"
-PROVEEDORES_SUCURSAL      = JSON_DIR / "proveedores_sucursal.json"
-SOLICITUD_SAT_ACTIVA      = JSON_DIR / "solicitud_sat_activa.json"
-CONFIG_EGRESOS            = EGRESOS_CONFIG   # alias histórico
-PROVEEDORES_TC            = JSON_DIR / "proveedores_tc.json"
-OBSERVACIONES_EGRESOS     = JSON_DIR / "observaciones_egresos.json"
-
-# --- Recordatorios ---
-RECORDATORIOS_CONFIG      = JSON_DIR / "recordatorios_config.json"
-
-# --- Servicios_Externos ---
+# Operación diaria y cobranza
+CORTE_SEMANAL_PLANTILLA = CORTE_SEMANAL_DIR / "plantilla_semanal.xlsx"
 SERVICIOS_EXTERNOS_CONFIG = JSON_DIR / "servicios_externos_config.json"
-
-# --- Convenios ---
+RECORDATORIOS_CONFIG = JSON_DIR / "recordatorios_config.json"
 CONVENIOS_CONFIG = JSON_DIR / "convenios_config.json"
 CONVENIOS_ALERTAS_VISTAS = JSON_DIR / "convenios_alertas_vistas.json"
+CPC_CONFIG = JSON_DIR / "cuentas_por_cobrar_config.json"
 
-# --- Corte Semanal ---
-CORTE_SEMANAL_DIR         = UPLOADS_DIR / "corte_semanal"
 
-# --- Egresos (carpetas) ---
-EGRESOS_DIR               = UPLOADS_DIR / "egresos"
-EGRESOS_CONTABILIDAD_DIR  = EGRESOS_DIR / "contabilidad"
-SAT_HISTORIAL_DIR         = EGRESOS_DIR / "_sat_historial"
-
-# --- Cuentas por Cobrar ---
-CPC_DIR          = UPLOADS_DIR / "cpc"
-CPC_CONFIG       = JSON_DIR / "cuentas_por_cobrar_config.json"
+def asegurar_directorios() -> None:
+    """Crea las carpetas base necesarias al arrancar la aplicación."""
+    for carpeta in (
+        JSON_DIR,
+        UPLOADS_DIR,
+        INGRESOS_DIR,
+        EGRESOS_DIR,
+        EFIRMA_DIR,
+        CORTE_SEMANAL_DIR,
+        RECORDATORIOS_DIR,
+        CONVENIOS_DIR,
+        CPC_DIR,
+    ):
+        carpeta.mkdir(parents=True, exist_ok=True)

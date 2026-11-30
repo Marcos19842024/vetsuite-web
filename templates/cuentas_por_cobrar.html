@@ -1,912 +1,417 @@
 {% extends "base.html" %}
-{% block title %}Cuentas por Cobrar{% endblock %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Cuentas por Cobrar — VetSuite Web{% endblock %}
+
 {% block content %}
-<!-- Header -->
-<div class="page-header mb-3">
-  <div class="row align-items-center">
-    <div class="col">
-      <h2
-        class="page-title">
-        Cuentas por Cobrar
-        <span
-          class="text-secondary fw-normal"
-          style="font-size: .85rem; margin-left: .75rem;"
-          id="badge-resumen">
-        </span>
-      </h2>
-    </div>
-  </div>
-</div>
+{% set badges = [
+    {"texto": "Clientes: 0", "clase": "bg-secondary", "id": "badge-cpc-n"},
+    {"texto": "Saldo pendiente: $0.00", "clase": "bg-danger", "id": "badge-cpc-saldo"},
+] %}
 
-<!-- Barra de herramientas -->
-<div class="card mb-3">
-  <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
-    <div class="btn-list">
-      <button class="btn btn-outline-success btn-sm" id="btn-importar">
-        <i class="ti ti-file-type-xls me-1" style="font-size: 1.15rem;"></i> Importar lista
-      </button>
-      <span class="vr mx-2"></span>
-      <button
-        class="btn btn-outline-secondary btn-sm"
-        id="btn-reverificar-convenios"
-        title="Vuelve a cruzar todos los clientes contra los convenios activos">
-        <i class="ti ti-refresh me-1" style="font-size: 1.15rem;"></i> Reverificar convenios
-      </button>
-      <button class="btn btn-outline-danger btn-sm" id="btn-limpiar-basura"
-        title="Elimina clientes con ID inválido o sin albaranes (solo admin)">
-        <i class="ti ti-eraser me-1" style="font-size: 1.15rem;"></i> Limpiar basura
-      </button>
-    </div>
+{{ ui.header("Cuentas por Cobrar", "Cartera QVET, semáforo de antigüedad, bitácora de gestión y WhatsApp", badges) }}
 
-    <div class="ms-auto btn-list">
-      <div class="dropdown d-inline-block ms-2">
-        <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button"
-                id="dd-rol" data-bs-toggle="dropdown" aria-expanded="false">
-          <i class="ti ti-user-shield" style="font-size: 1.15rem;"></i> <span id="dd-rol-label">Admin</span>
-        </button>
-        <ul class="dropdown-menu">
-          <li><a class="dropdown-item" href="#" data-rol="admin">Admin</a></li>
-          <li><a class="dropdown-item" href="#" data-rol="recepcion">Recepción</a></li>
-        </ul>
-      </div>
-    </div> 
-  </div>
-</div>
-
-<!-- Filtros -->
-<div class="card mb-3">
-  <div class="card-body py-2">
-    <div class="row g-2 align-items-end">
-      <div class="col">
-        <label class="form-label small mb-0">Buscar</label>
-        <input type="text" id="f-q" class="form-control form-control-sm" placeholder="Cliente, ID…">
-      </div>
-      <div class="col-auto">
-        <label class="form-label small mb-0">Desde</label>
-        <input type="date" id="f-desde" class="form-control form-control-sm">
-      </div>
-      <div class="col-auto">
-        <label class="form-label small mb-0">Hasta</label>
-        <input type="date" id="f-hasta" class="form-control form-control-sm">
-      </div>
-      <div class="col-auto">
-        <label class="form-label small mb-0">Estado</label>
-        <select id="f-estado" class="form-select form-select-sm">
-          <option value="">Todos</option>
-          <option value="convenio">Convenio</option>
-          <option value="institucional">Institucional</option>
-          <option value="pendiente">Pendiente</option>
-          <option value="asignada">Asignada</option>
-          <option value="contactado">Contactado</option>
-          <option value="promesa_pago">Promesa de pago</option>
-          <option value="pagado">Pagado</option>
-          <option value="no_localizado">No localizado</option>
-          <option value="disputa">Disputa</option>
-          <option value="cancelado">Cancelado</option>
+{# Toolbar estandarizado #}
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Importar Excel QVET", "ti-upload", "btn-outline-primary", id="btn-importar-cpc", onclick="VetUI.abrirModal('modal-importar-cpc')") }}
+        <select id="select-plantilla-wa" class="form-select form-select-sm" style="width: 210px;" onchange="cambiarPlantillaWa(this.value)" title="Plantilla activa de WhatsApp">
+            <option value="">Cargando plantillas...</option>
         </select>
-      </div>
-      <div class="col-auto">
-        <label class="form-label small mb-0">Semáforo</label>
-        <select id="f-semaforo" class="form-select form-select-sm">
-          <option value="">Todos</option>
-          <option value="verde">Verde (≤30d)</option>
-          <option value="amarillo">Amarillo (31–60d)</option>
-          <option value="naranja">Naranja (61–90d)</option>
-          <option value="rojo">Rojo (>90d)</option>
+    </div>
+
+    <div class="vet-toolbar-grupo">
+        <select id="select-rol-cpc" class="form-select form-select-sm" style="width: 135px;" onchange="cambiarRolCpc(this.value)">
+            <option value="admin">Vista: Admin</option>
+            <option value="recepcion">Vista: Recepción</option>
         </select>
-      </div>
-      <div class="col-auto">
-        <label class="form-check mb-0">
-          <input type="checkbox" id="f-solo-vencidas" class="form-check-input">
-          <span class="form-check-label small">Solo con saldo</span>
-        </label>
-      </div>
-      <div class="col-auto">
-        <label class="form-check mb-0">
-          <input type="checkbox" id="f-incluir-institucionales" class="form-check-input">
-          <span class="form-check-label small">Ver institucionales</span>
-        </label>
-      </div>
-      <div class="col-auto">
-        <button class="btn btn-outline-secondary btn-sm" id="btn-limpiar">Limpiar</button>
-      </div>
+
+        {% set items_mas = [
+            {"texto": "Reverificar convenios", "icono": "ti-arrows-exchange", "onclick": "reverificarConveniosCpc()"},
+            {"texto": "Limpiar registros basura", "icono": "ti-trash", "onclick": "limpiarBasuraCpc()"},
+        ] %}
+        {{ ui.menu_mas(items_mas) }}
     </div>
-  </div>
 </div>
 
-<!-- Tabla -->
-<div class="card">
-  <div class="tabla-scroll">
-    <table class="table table-sm table-hover align-middle" id="tabla-cpc">
-      <thead>
-        <tr>
-          <th>Cliente</th>
-          <th>Teléfono</th>
-          <th class="text-center">Albaranes</th>
-          <th>Más antigua</th>
-          <th class="text-center">Días</th>
-          <th class="text-end">Saldo</th>
-          <th class="text-center">Estado</th>
-          <th class="text-center">Prioridad</th>
-          <th>Últ. contacto</th>
-          <th>Próx. contacto</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-cpc"></tbody>
-      <tfoot id="tfoot-cpc" class="table-light"></tfoot>
-    </table>
-  </div>
+{# Filtros unificados #}
+<div class="vet-filtros">
+    <div class="vet-filtro-item">
+        <label>Semáforo</label>
+        <select id="f-semaforo" class="form-select form-select-sm" onchange="cargarCpc()">
+            <option value="">Todos</option>
+            <option value="verde">Verde (0-30d)</option>
+            <option value="amarillo">Amarillo (31-60d)</option>
+            <option value="naranja">Naranja (61-90d)</option>
+            <option value="rojo">Rojo (+90d)</option>
+        </select>
+    </div>
+    <div class="vet-filtro-item">
+        <label>Estado</label>
+        <select id="f-estado" class="form-select form-select-sm" onchange="cargarCpc()">
+            <option value="">Todos</option>
+            {% for est in ["pendiente", "contactado", "promesa_pago", "pagado", "no_localizado", "disputa", "convenio", "institucional"] %}
+            <option value="{{ est }}">{{ est | replace('_', ' ') | capitalize }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="vet-filtro-item">
+        <label>Búsqueda rápida</label>
+        <input type="text" id="buscador-cpc" placeholder="Cliente, ID QVET, teléfono..." class="form-control form-control-sm" style="width: 220px;" oninput="filtrarTablaCpc()">
+    </div>
+    <div class="vet-toolbar-grupo pb-1">
+        <label class="form-check form-check-inline mb-0 small">
+            <input class="form-check-input" type="checkbox" id="chk-solo-vencidas" checked onchange="cargarCpc()">
+            <span class="form-check-label">Solo con saldo</span>
+        </label>
+        <label class="form-check form-check-inline mb-0 small" id="wrap-chk-inst">
+            <input class="form-check-input" type="checkbox" id="chk-institucionales" onchange="cargarCpc()">
+            <span class="form-check-label">Incluir institucionales</span>
+        </label>
+    </div>
 </div>
 
-<!-- Modal de importación -->
-<dialog id="modal-importar" class="modal-propio" style="max-width:480px;">
-  <form id="form-importar">
-    <div class="modal-header">
-      <h5 class="modal-title">Importar lista</h5>
-      <button type="button" class="btn-close" id="importar-cerrar"></button>
+{# Tabla principal #}
+<div class="card tabla-full">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
+            <thead>
+                <tr>
+                    <th>Cliente</th>
+                    <th>Teléfono</th>
+                    <th class="text-center">Albaranes</th>
+                    <th>Antigüedad</th>
+                    <th class="text-end">Total</th>
+                    <th class="text-end">Cobrado</th>
+                    <th class="text-end">Saldo</th>
+                    <th>Estado</th>
+                    <th>Últ. contacto</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody id="tbody-cpc"></tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="4" class="text-end">TOTALES (<span id="tfoot-cpc-n">0</span> clientes):</td>
+                    <td class="monto" id="tfoot-cpc-total">$0.00</td>
+                    <td class="monto text-success" id="tfoot-cpc-cobrado">$0.00</td>
+                    <td class="monto text-danger" id="tfoot-cpc-saldo">$0.00</td>
+                    <td colspan="3"></td>
+                </tr>
+            </tfoot>
+        </table>
     </div>
-    <div class="modal-body">
-      <input type="file" name="archivo" accept=".xlsx" class="form-control" required>
-      <div id="importar-resultado" class="mt-3 small"></div>
-    </div>
-    <div class="modal-footer">
-      <button type="submit" class="btn btn-outline-primary btn-sm" id="btn-importar-submit">Importar</button>
-    </div>
-  </form>
-</dialog>
+</div>
 
-<!-- Modal de detalle del cliente -->
-<dialog id="modal-detalle" class="modal-propio" style="max-width:1100px; width:95vw;">
-  <div class="modal-header">
-    <h5 class="modal-title" id="detalle-titulo">Cliente</h5>
-    <span class="vr mx-2"></span>
-    <div class="small text-muted mt-1" id="detalle-sucursal"></div>
-    <button type="button" class="btn-close" id="detalle-cerrar"></button>
-  </div>
-
-  <div class="modal-body" style="overflow: auto;">
-    <div class="row g-3">
-      <!-- Columna izquierda: datos + albaranes + gestión -->
-      <div class="col-md-7">
-        <div id="detalle-banner-convenio"></div>
-
-        <div class="row g-2 mb-2">
-          <div class="col-6">
-            <label class="form-label small">
-              Teléfono
-              <span class="badge bg-secondary-lt text-secondary" id="detalle-telefono-origen" style="font-size:.65rem;"></span>
-            </label>
-            <input type="text" id="detalle-telefono" class="form-control form-control-sm">
-          </div>
-          <div class="col-6">
-            <label class="form-label small">
-              Email
-              <span class="badge bg-secondary-lt text-secondary" id="detalle-email-origen" style="font-size:.65rem;"></span>
-            </label>
-            <input type="text" id="detalle-email" class="form-control form-control-sm">
-          </div>
-          <div class="col-6">
-            <label class="form-label small">RFC</label>
-            <input type="text" id="detalle-rfc" class="form-control form-control-sm">
-          </div>
+{# Modal: Importar Excel QVET #}
+{% call ui.modal("modal-importar-cpc", "Importar reporte de deuda QVET (.xlsx)", "sm") %}
+    <form id="form-importar-cpc" enctype="multipart/form-data" class="row g-2">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Archivo Excel exportado de QVET *</label>
+            <input type="file" name="archivo" accept=".xlsx" required class="form-control form-control-sm">
         </div>
-
-        <h6 class="mt-3">Albaranes adeudados</h6>
-        <div class="tabla-scroll" style="max-height:200px;">
-          <table class="table table-sm table-hover">
-            <thead><tr>
-              <th>Albarán</th>
-              <th>Factura</th>
-              <th>Mascota</th>
-              <th>NHC</th>
-              <th>Fecha</th>
-              <th class="text-end">Total</th>
-              <th class="text-end">Cobrado</th>
-              <th class="text-end">Deuda</th>
-              <th>Obs.</th>
-            </tr></thead>
-            <tbody id="detalle-albaranes"></tbody>
-          </table>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-primary" id="btn-submit-importar">Importar</button>
         </div>
+    </form>
+{% endcall %}
 
-        <div class="row g-2 mt-3">
-          <div class="col-md-6">
-            <label class="form-label small">Estado</label>
-            <select id="detalle-estado" class="form-select form-select-sm"></select>
-          </div>
-          <div class="col-md-6">
-            <label class="form-label small">Prioridad</label>
-            <select id="detalle-prioridad" class="form-select form-select-sm">
-              <option value="baja">Baja</option>
-              <option value="normal" selected>Normal</option>
-              <option value="alta">Alta</option>
-            </select>
-          </div>
-          <div class="col-md-6">
-            <label class="form-label small">Próximo contacto</label>
-            <input type="date" id="detalle-proximo" class="form-control form-control-sm">
-          </div>
-          <div class="col-md-6">
-            <label class="form-label small">Notas internas (admin)</label>
-            <textarea id="detalle-notas" class="form-control form-control-sm" rows="2"></textarea>
-          </div>
-        </div>
-      </div>
-
-      <!-- Columna derecha: bitácora -->
-      <div class="col-md-5">
-        <h6>Nueva entrada de bitácora</h6>
-        <form id="form-bitacora" class="row g-2">
-          <div class="col-6">
-            <label class="form-label small">Fecha</label>
-            <input type="date" name="fecha" class="form-control form-control-sm" required>
-          </div>
-          <div class="col-6">
-            <label class="form-label small">Hora</label>
-            <input type="time" name="hora" class="form-control form-control-sm">
-          </div>
-          <div class="col-6">
-            <label class="form-label small">Tipo</label>
-            <select name="tipo_contacto" class="form-select form-select-sm">
-              <option value="llamada">Llamada</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="email">Email</option>
-              <option value="visita">Visita</option>
-              <option value="sms">SMS</option>
-              <option value="otro">Otro</option>
-            </select>
-          </div>
-          <div class="col-6">
-            <label class="form-label small">Resultado</label>
-            <select name="resultado" class="form-select form-select-sm">
-              <option value="">—</option>
-              <option value="sin_respuesta">Sin respuesta</option>
-              <option value="contestado">Contestado</option>
-              <option value="buzon">Buzón</option>
-              <option value="numero_equivocado">Número equivocado</option>
-              <option value="promesa_pago">Promesa de pago</option>
-              <option value="pago_realizado">Pago realizado</option>
-              <option value="no_le_interesa">No le interesa</option>
-              <option value="disputa">Disputa</option>
-            </select>
-          </div>
-          <div class="col-6">
-            <label class="form-label small">Promesa fecha</label>
-            <input type="date" name="promesa_fecha" class="form-control form-control-sm">
-          </div>
-          <div class="col-6">
-            <label class="form-label small">Promesa monto</label>
-            <input type="number" name="promesa_monto" step="0.01" class="form-control form-control-sm">
-          </div>
-          <div class="col-12">
-            <label class="form-label small">Observaciones</label>
-            <textarea name="observaciones" rows="2" class="form-control form-control-sm"></textarea>
-          </div>
-          <div class="col-12">
-            <button type="submit" class="btn btn-outline-primary btn-sm">Guardar entrada</button>
-          </div>
-        </form>
-
-        <h6 class="mt-3">Historial
-          <span class="badge bg-secondary-lt text-secondary ms-1" id="detalle-bitacora-count"></span>
-        </h6>
-        <div id="detalle-bitacora" class="small historial-bitacora"
-          style="max-height: 180px; overflow-y: auto; border: 1px solid #dee2e6; border-radius: .25rem; padding: .5rem;">
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-footer">
-    <div class="d-flex gap-2">
-      <button
-        class="btn btn-outline-primary btn-sm"
-        id="detalle-guardar">Guardar cambios
-      </button>
-      <button
-        class="btn btn-outline-secondary btn-sm"
-        id="detalle-toggle-institucional">
-        <i class="ti ti-building me-1" style="font-size: 1.15rem;"></i> Marcar como institucional
-      </button>
-      <button
-        class="btn btn-outline-success btn-sm"
-        id="detalle-verificar-qvet">
-        <i class="ti ti-check me-1" style="font-size: 1.15rem;"></i> Verificado en QVET
-      </button>
-      <button
-        class="btn btn-outline-secondary btn-sm"
-        id="detalle-reverificar-convenio"
-        title="Busca si este cliente ya tiene un convenio activo">
-        <i class="ti ti-file-search me-1" style="font-size: 1.15rem;"></i> Reverificar convenio
-      </button>
-      <button class="btn btn-outline-success btn-sm" id="detalle-whatsapp">
-        <i class="ti ti-brand-whatsapp me-1" style="font-size: 1.15rem;"></i> Enviar
-      </button>
-      <div class="dropdown d-inline-block">
-        <button class="btn btn-outline-primary btn-sm dropdown-toggle" type="button"
-          id="dd-plantilla" data-bs-toggle="dropdown" aria-expanded="false">
-          <i class="ti ti-layout-list me-1" style="font-size: 1.15rem;"></i> <span id="dd-plantilla-label">Amable</span>
-        </button>
-        <ul class="dropdown-menu" id="dd-plantilla-menu" aria-labelledby="dd-plantilla">
-          <!-- Se llena dinámicamente con JS -->
-        </ul>
-      </div>
-    </div>
-  </div>
-</dialog>
+{# Modal: Detalle, Albaranes y Bitácora del Cliente #}
+{% call ui.modal("modal-detalle-cpc", "Detalle de cuenta por cobrar", "xl") %}
+    <div id="detalle-cpc-contenido">Cargando...</div>
+{% endcall %}
 {% endblock %}
 
 {% block scripts %}
 <script>
-(() => {
-  let FILAS = [];
-  let CLIENTE_ACTUAL = null;
-  let VERIFICADO = false;
+let cpcFilas = [];
+let cpcRol = "admin";
+let cpcClienteActual = null;
 
-  const $ = (sel, root=document) => root.querySelector(sel);
-  const $$ = (sel, root=document) => [...root.querySelectorAll(sel)];
+async function initCpc() {
+    await cargarPlantillasWa();
+    await cargarCpc();
+}
 
-  const fmt = n => "$" + (Number(n)||0).toLocaleString("es-MX", {minimumFractionDigits:2, maximumFractionDigits:2});
-  const hoyISO = () => new Date().toISOString().slice(0,10);
-
-  const ESTADOS = [
-    ["pendiente","Pendiente"], ["asignada","Asignada"],
-    ["contactado","Contactado"], ["promesa_pago","Promesa de pago"],
-    ["pagado","Pagado"], ["no_localizado","No localizado"],
-    ["disputa","Disputa"], ["cancelado","Cancelado"],
-  ];
-  const ESTADOS_BLOQUEADOS = new Set(["contactado","promesa_pago","pagado"]);
-
-  let ROL_ACTUAL = localStorage.getItem("vetsuite.rol") || "admin";
-
-  function aplicarRol() {
-    const label = document.getElementById("dd-rol-label");
-    if (label) label.textContent = ROL_ACTUAL === "admin" ? "Admin" : "Recepción";
-
-    const esAdmin = ROL_ACTUAL === "admin";
-
-    // Helper: oculta/muestra un elemento si existe
-    const toggle = (id, visible) => {
-      const el = document.getElementById(id);
-      if (el) el.classList.toggle("d-none", !visible);
-    };
-
-    // Botones solo admin
-    toggle("btn-importar", esAdmin);
-    toggle("btn-limpiar-basura", esAdmin);
-    toggle("btn-reverificar-convenios", esAdmin);
-
-    // En el modal: notas internas y botón institucional solo admin
-    const notas = document.getElementById("detalle-notas");
-    if (notas && notas.closest(".col-md-6")) {
-      notas.closest(".col-md-6").classList.toggle("d-none", !esAdmin);
-    }
-    toggle("detalle-toggle-institucional", esAdmin);
-
-    // Checkbox "Ver institucionales" solo admin
-    const chkInst = document.getElementById("f-incluir-institucionales");
-    if (chkInst) {
-      if (!esAdmin) {
-        chkInst.checked = false;
-        if (chkInst.closest(".col-auto")) {
-          chkInst.closest(".col-auto").classList.add("d-none");
-        }
-      } else {
-        if (chkInst.closest(".col-auto")) {
-          chkInst.closest(".col-auto").classList.remove("d-none");
-        }
-      }
-    }
-
-    if (typeof cargar === "function") cargar();
-  }
-
-  // Handler del selector de rol (delegación de eventos)
-  document.addEventListener("click", (e) => {
-    const link = e.target.closest("a[data-rol]");
-    if (!link) return;
-    e.preventDefault();
-    ROL_ACTUAL = link.dataset.rol;
-    localStorage.setItem("vetsuite.rol", ROL_ACTUAL);
-    aplicarRol();
-  });
-
-  // Al cargar
-  aplicarRol();
-
-  // ---------- Cargar datos ----------
-  async function cargar() {
-    const params = new URLSearchParams();
-    const est = $("#f-estado").value; if (est) params.set("estado", est);
-    const sem = $("#f-semaforo").value; if (sem) params.set("semaforo", sem);
-    const d = $("#f-desde").value; if (d) params.set("desde", d);
-    const h = $("#f-hasta").value; if (h) params.set("hasta", h);
-    if ($("#f-solo-vencidas").checked) params.set("solo_vencidas", "1");
-    
-    // NUEVO: ver institucionales
-    if ($("#f-incluir-institucionales")?.checked) params.set("incluir_institucionales", "1");
-
-    // NUEVO: rol
-    params.set("rol", ROL_ACTUAL);
-
-    const r = await fetch("/cuentas_por_cobrar/datos?" + params.toString());
-    const data = await r.json();
-    FILAS = data.filas;
-    pintar(data);
-  }
-
-  $("#btn-reverificar-convenios").addEventListener("click", async () => {
-    if (!confirm("Se revisarán todos los clientes contra los convenios activos.\n\n¿Continuar?")) return;
-    const btn = $("#btn-reverificar-convenios");
-    const htmlOrig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Verificando…';
+async function cargarPlantillasWa() {
     try {
-      const r = await fetch("/cuentas_por_cobrar/reverificar-convenios", {method: "POST"});
-      const data = await r.json();
-      if (data.ok) {
-        alert(`Revisión completa.\nMarcados: ${data.marcados}\nDesmarcados: ${data.desmarcados}\nTotal revisados: ${data.total}`);
-        await cargar();
-      } else {
-        alert("Error: " + (data.error || "desconocido"));
-      }
-    } catch (e) {
-      alert("Error de red: " + e);
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = htmlOrig;
-    }
-  });
+        const res = await VetUI.api("/cuentas_por_cobrar/plantillas");
+        const sel = document.getElementById("select-plantilla-wa");
+        sel.innerHTML = (res.plantillas || []).map((p) =>
+            `<option value="${VetUI.escapeHtml(p.clave)}" ${p.clave === res.activa ? "selected" : ""}>WA: ${VetUI.escapeHtml(p.clave)}</option>`
+        ).join("");
+    } catch (_) {}
+}
 
-  function pintar(data) {
-    const q = ($("#f-q").value || "").trim().toLowerCase();
-    const filas = q
-      ? FILAS.filter(f => (f.nombre||"").toLowerCase().includes(q) || (f.idcliente_qvet||"").includes(q))
-      : FILAS;
-
-    const tb = $("#tbody-cpc");
-    tb.innerHTML = "";
-    for (const f of filas) {
-      const tr = document.createElement("tr");
-      tr.dataset.id = f.id;
-      tr.style.cursor = "pointer";
-      if (f.es_institucional) tr.classList.add("fila-institucional");
-      if (f.es_convenio) tr.classList.add("fila-convenio");
-      if (f.estado === "pagado") tr.classList.add("fila-pagado");
-
-      tr.innerHTML = `
-        <td>
-          ${f.nombre}
-          ${f.es_convenio ? `<span class="badge bg-primary text-white ms-1" title="Tiene convenio activo">
-            <i class="ti ti-file-text me-1"></i>${f.convenio_folio || 'Convenio'}</span>` : ''}
-        </td>
-        <td>${f.telefono || '<span class="text-muted">—</span>'}</td>
-        <td class="text-center">${f.n_albaranes}</td>
-        <td>${f.fecha_mas_antigua || "—"}</td>
-        <td class="text-center">
-          <span class="dot-semaforo dot-${f.semaforo}"></span>${f.dias_antiguedad}
-        </td>
-        <td class="text-end">${fmt(f.saldo)}</td>
-        <td class="text-center"><span class="chip-estado chip-${f.estado}">${f.estado}</span></td>
-        <td class="text-center">${f.prioridad}</td>
-        <td>${f.ultimo_contacto || "—"}</td>
-        <td>${f.proximo_contacto || "—"}</td>
-      `;
-      tr.addEventListener("dblclick", () => abrirDetalle(f.id));
-      tb.appendChild(tr);
-    }
-
-    const t = data.totales;
-    $("#tfoot-cpc").innerHTML = `
-      <tr>
-        <th colspan="5">${t.n} clientes</th>
-        <th class="text-end">${fmt(t.saldo)}</th>
-        <th colspan="4" class="text-muted small">
-          Total ${fmt(t.monto_total)} · Cobrado ${fmt(t.monto_cobrado)}
-        </th>
-      </tr>`;
-    $("#badge-resumen").textContent =
-      `${t.n} clientes · Saldo ${fmt(t.saldo)}`;
-  }
-
-  // ---------- Modal detalle ----------
-  async function abrirDetalle(id) {
-    const r = await fetch(`/cuentas_por_cobrar/${id}`);
-    if (!r.ok) { alert("No se pudo cargar el cliente"); return; }
-    const data = await r.json();
-    CLIENTE_ACTUAL = data.cliente;
-    VERIFICADO = data.verificado_en_qvet;
-
-    $("#detalle-titulo").textContent =
-      `${data.cliente.nombre} · ID ${data.cliente.idcliente_qvet}`;
-
-    // --- Datos de contacto ---
-    $("#detalle-sucursal").textContent = data.cliente.sucursal || "";
-    $("#detalle-telefono").value = data.cliente.telefono || "";
-    $("#detalle-email").value    = data.cliente.email    || "";
-    $("#detalle-rfc").value      = data.cliente.rfc      || "";
-
-    const telOrigen = data.cliente.telefono_origen || "";
-    const emailOrigen = data.cliente.email_origen || "";
-    $("#detalle-telefono-origen").textContent =
-      telOrigen === "manual" ? "Manual" : (data.cliente.telefono ? "QVET" : "");
-    $("#detalle-email-origen").textContent =
-      emailOrigen === "manual" ? "Manual" : (data.cliente.email ? "QVET" : "");
-
-    // --- Gestión ---
-    $("#detalle-prioridad").value = data.cliente.prioridad || "normal";
-    $("#detalle-proximo").value   = data.cliente.proximo_contacto || "";
-    $("#detalle-notas").value     = data.cliente.notas_internas || "";
-
-    // Estados
-    const sel = $("#detalle-estado");
-    sel.innerHTML = "";
-    for (const [val, txt] of ESTADOS) {
-      const opt = document.createElement("option");
-      opt.value = val; opt.textContent = txt;
-      if (ESTADOS_BLOQUEADOS.has(val) && !VERIFICADO) opt.disabled = true;
-      if (val === data.cliente.estado) opt.selected = true;
-      sel.appendChild(opt);
-    }
-
-    // Banner convenio/institucional
-    const ban = $("#detalle-banner-convenio");
-    ban.innerHTML = "";
-    if (data.cliente.es_convenio) {
-      ban.innerHTML = `<div class="alert alert-info small mb-2">
-        <i class="ti ti-file-text"></i> Este cliente tiene convenio activo
-        ${data.cliente.convenio_folio ? "(<strong>"+data.cliente.convenio_folio+"</strong>)" : ""}.
-        No se cobra por esta vía; se gestiona desde <strong>Convenios de Pago</strong>.
-      </div>`;
-    }
-    if (data.cliente.es_institucional) {
-      ban.innerHTML += `<div class="alert alert-secondary small mb-2">
-        <i class="ti ti-building me-1" style="font-size: 1.15rem;"></i>Cliente institucional. No aplica cobranza por recepción.
-      </div>`;
-    }
-
-    // Botón institucional
-    const btnInst = $("#detalle-toggle-institucional");
-    const esInstitucional = data.cliente.es_institucional === 1;
-    btnInst.innerHTML = esInstitucional
-      ? '<i class="ti ti-building-off me-1" style="font-size: 1.15rem;"></i> Desmarcar institucional'
-      : '<i class="ti ti-building me-1" style="font-size: 1.15rem;"></i> Marcar como institucional';
-    btnInst.classList.toggle("btn-outline-secondary", !esInstitucional);
-    btnInst.classList.toggle("btn-outline-warning", esInstitucional);
-
-    btnInst.onclick = async () => {
-      const nuevoValor = esInstitucional ? 0 : 1;
-      const accion = nuevoValor ? "marcar como institucional" : "desmarcar institucional";
-      if (!confirm(`¿${accion.charAt(0).toUpperCase() + accion.slice(1)} a "${data.cliente.nombre}"?`)) return;
-
-      const r = await fetch(`/cuentas_por_cobrar/${data.cliente.id}/institucional`, {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({institucional: nuevoValor, usuario: ""}),
-      });
-      const res = await r.json();
-      if (!res.ok) {
-        alert(res.error || "No se pudo cambiar.");
-        return;
-      }
-      await abrirDetalle(data.cliente.id);
-      await cargar();
-    };
-
-    // Albaranes
-    const ab = $("#detalle-albaranes");
-    ab.innerHTML = "";
-    for (const a of data.albaranes) {
-      ab.innerHTML += `<tr>
-        <td>
-          ${a.num_albaran || "—"}
-          <div class="small text-muted">${a.codigo_albaran}</div>
-        </td>
-        <td>${a.numero_factura || "—"}</td>
-        <td>${a.paciente || "—"}</td>
-        <td>${a.nhc || "—"}</td>
-        <td>${a.fecha_albaran || "—"}</td>
-        <td class="text-end">${fmt(a.total_importe)}</td>
-        <td class="text-end">${fmt(a.cobrado_linea)}</td>
-        <td class="text-end">${fmt(a.deuda)}</td>
-        <td class="small text-muted" title="${a.observaciones_factura || ''}">
-          ${a.observaciones_factura ? a.observaciones_factura.substring(0, 20) + (a.observaciones_factura.length > 20 ? "…" : "") : "—"}
-        </td>
-      </tr>`;
-    }
-    if (!data.albaranes.length) {
-      ab.innerHTML = '<tr><td colspan="9" class="text-muted text-center">Sin albaranes</td></tr>';
-    }
-
-    // Bitácora
-    pintarBitacora(data.bitacora);
-
-    // Reverificar convenio
-    const btnRevConv = $("#detalle-reverificar-convenio");
-    btnRevConv.classList.toggle("d-none", data.cliente.es_institucional);
-    btnRevConv.onclick = async () => {
-      const r = await fetch(`/cuentas_por_cobrar/${data.cliente.id}/reverificar-convenio`, {method: "POST"});
-      const res = await r.json();
-      if (res.tiene_convenio) {
-        alert(`Este cliente SÍ tiene convenio activo.\n\nFolio: ${res.folio}\nEstado: ${res.estado_convenio}`);
-      } else {
-        alert("Este cliente no tiene convenio activo.");
-      }
-      await abrirDetalle(data.cliente.id);
-      await cargar();
-    };
-
-    // Form bitácora
-    const form = $("#form-bitacora");
-    form.reset();
-    form.querySelector('[name="fecha"]').value = hoyISO();
-
-    $("#modal-detalle").showModal();
-
-    // ---------- WhatsApp ----------
-    const btnWsp = $("#detalle-whatsapp");
-    const ddPlantilla = $("#dd-plantilla");
-    const ddPlantillaLabel = $("#dd-plantilla-label");
-    const ddPlantillaMenu = $("#dd-plantilla-menu");
-
-    const puedeWhatsapp = !data.cliente.es_institucional
-                        && !data.cliente.es_convenio
-                        && (data.cliente.telefono || "").trim();
-    btnWsp.disabled = !puedeWhatsapp;
-    if (!puedeWhatsapp) {
-      let motivo = "Cliente institucional";
-      if (data.cliente.es_convenio) motivo = "Cliente con convenio activo";
-      else if (!(data.cliente.telefono || "").trim()) motivo = "Sin teléfono registrado";
-      btnWsp.title = motivo;
-    }
-
-    let plantillaSeleccionada = localStorage.getItem("vetsuite.cpc.plantilla_activa") || "";
-
-    // Plantillas que requieren promesa vigente
-    const PLANTILLAS_REQUIEREN_PROMESA = ["promesa_seguimiento"];
-
-    fetch("/cuentas_por_cobrar/plantillas")
-      .then(r => r.json())
-      .then(d => {
-        if (!d.ok) return;
-        ddPlantillaMenu.innerHTML = "";
-        for (const p of d.plantillas) {
-          const li = document.createElement("li");
-          const a = document.createElement("a");
-          a.className = "dropdown-item";
-          a.href = "#";
-          a.textContent = p.clave.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-          a.dataset.clave = p.clave;
-
-          const requierePromesa = PLANTILLAS_REQUIEREN_PROMESA.includes(p.clave);
-          const sinPromesa = requierePromesa && !data.tiene_promesa_vigente;
-
-          if (sinPromesa) {
-            a.classList.add("disabled", "text-muted");
-            a.title = "Este cliente no tiene una promesa de pago vigente registrada.";
-            a.addEventListener("click", (e) => e.preventDefault());
-          } else {
-            a.addEventListener("click", (e) => {
-              e.preventDefault();
-              plantillaSeleccionada = p.clave;
-              ddPlantillaLabel.textContent = a.textContent;
-              localStorage.setItem("vetsuite.cpc.plantilla_activa", p.clave);
-              fetch("/cuentas_por_cobrar/plantilla-activa", {
-                method: "POST",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({plantilla: p.clave}),
-              });
-            });
-          }
-
-          li.appendChild(a);
-          ddPlantillaMenu.appendChild(li);
-        }
-
-        // Seleccionar la activa
-        const activa = plantillaSeleccionada || d.activa;
-        const li = [...ddPlantillaMenu.querySelectorAll("a[data-clave]")]
-          .find(a => a.dataset.clave === activa && !a.classList.contains("disabled"));
-        if (li) {
-          plantillaSeleccionada = activa;
-          ddPlantillaLabel.textContent = li.textContent;
-        } else {
-          // Si la activa está deshabilitada, no seleccionar ninguna
-          plantillaSeleccionada = "";
-          ddPlantillaLabel.textContent = "Selecciona plantilla";
-        }
-      });
-
-    // Handler del botón WhatsApp
-    btnWsp.onclick = async () => {
-      if (!plantillaSeleccionada) {
-        alert("Selecciona una plantilla primero.");
-        return;
-      }
-
-      // Validación previa
-      if (PLANTILLAS_REQUIEREN_PROMESA.includes(plantillaSeleccionada) && !data.tiene_promesa_vigente) {
-        alert(
-          "La plantilla 'promesa_seguimiento' requiere que el cliente tenga " +
-          "una promesa de pago vigente registrada en la bitácora.\n\n" +
-          "Registra primero una promesa de pago (con fecha y monto) y vuelve a intentarlo."
-        );
-        return;
-      }
-
-      const r = await fetch(`/cuentas_por_cobrar/${data.cliente.id}/whatsapp?plantilla=${encodeURIComponent(plantillaSeleccionada)}`);
-      const res = await r.json();
-      if (!res.ok) {
-        alert(res.error || "No se pudo generar el mensaje.");
-        return;
-      }
-
-      window.open(res.url, "_blank");
-      try { await navigator.clipboard.writeText(res.mensaje); } catch (e) {}
-
-      await fetch(`/cuentas_por_cobrar/${data.cliente.id}/whatsapp-enviado`, {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({plantilla: plantillaSeleccionada, usuario: ""}),
-      });
-
-      await abrirDetalle(data.cliente.id);
-      await cargar();
-
-      alert("Mensaje abierto en WhatsApp. Recuerda registrar el resultado en la bitácora cuando tengas respuesta.");
-    };
-  }
-
-  function pintarBitacora(entries) {
-    const cont = $("#detalle-bitacora");
-    const count = $("#detalle-bitacora-count");
-    cont.innerHTML = "";
-    if (count) count.textContent = entries.length;
-    if (!entries.length) {
-      cont.innerHTML = '<div class="text-muted">Sin registros todavía.</div>';
-      return;
-    }
-    for (const e of entries) {
-      const div = document.createElement("div");
-      div.className = "border-bottom pb-1 mb-1";
-      div.innerHTML = `<strong>${e.fecha} ${e.hora || ""}</strong>
-        · ${e.tipo_contacto} · ${e.resultado || "—"}
-        ${e.promesa_fecha ? `<br>Promesa: ${e.promesa_fecha} ${fmt(e.promesa_monto)}` : ""}
-        ${e.observaciones ? `<br><span class="text-muted">${e.observaciones}</span>` : ""}`;
-      cont.appendChild(div);
-    }
-  }
-
-  // ---------- Eventos ----------
-  $("#btn-importar").addEventListener("click", () => {
-    $("#importar-resultado").innerHTML = "";
-    const btn = $("#btn-importar-submit");
-    btn.disabled = false;
-    btn.classList.remove("d-none");
-    $("#form-importar").reset();
-    $("#modal-importar").showModal();
-  });
-  $("#importar-cerrar").addEventListener("click", () => $("#modal-importar").close());
-
-  $("#form-importar").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const fd = new FormData(ev.target);
-    const btn = $("#btn-importar-submit");
-    const out = $("#importar-resultado");
-    // Deshabilita y oculta el botón mientras se procesa
-    btn.disabled = true;
-    btn.classList.add("d-none");
-    $("#importar-resultado").textContent = "Importando…";
+async function cambiarPlantillaWa(clave) {
+    if (!clave) return;
     try {
-      const r = await fetch("/cuentas_por_cobrar/importar", {method:"POST", body: fd});
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.detail || "Error");
-      $("#importar-resultado").innerHTML = `
-        <div class="alert alert-success mb-0">
-          <strong>Listo.</strong><br>
-          Filas leídas: ${data.filas_leidas}<br>
-          Clientes nuevos: ${data.clientes_nuevos} · actualizados: ${data.clientes_actualizados}<br>
-          Albaranes nuevos: ${data.albaranes_nuevos} · actualizados: ${data.albaranes_actualizados}<br>
-          Omitidos: ${data.omitidos}
+        await VetUI.api("/cuentas_por_cobrar/plantilla-activa", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ plantilla: clave }),
+        });
+        VetUI.toast("Plantilla WhatsApp actualizada", "ok", 1800);
+    } catch (err) { VetUI.toast(err.message, "error"); }
+}
+
+function cambiarRolCpc(rol) {
+    cpcRol = rol;
+    const esAdmin = rol === "admin";
+    document.getElementById("btn-importar-cpc").classList.toggle("d-none", !esAdmin);
+    document.getElementById("wrap-chk-inst").classList.toggle("d-none", !esAdmin);
+    cargarCpc();
+}
+
+async function cargarCpc() {
+    const params = new URLSearchParams({
+        estado: document.getElementById("f-estado").value,
+        semaforo: document.getElementById("f-semaforo").value,
+        solo_vencidas: document.getElementById("chk-solo-vencidas").checked ? 1 : 0,
+        incluir_institucionales: document.getElementById("chk-institucionales").checked ? 1 : 0,
+        rol: cpcRol,
+    });
+    const data = await VetUI.api(`/cuentas_por_cobrar/datos?${params}`);
+    cpcFilas = data.filas || [];
+
+    document.getElementById("badge-cpc-n").textContent = `Clientes: ${data.totales.n}`;
+    document.getElementById("badge-cpc-saldo").textContent = `Saldo pendiente: ${VetUI.fmtMonto(data.totales.saldo)}`;
+    document.getElementById("tfoot-cpc-n").textContent = data.totales.n;
+    document.getElementById("tfoot-cpc-total").textContent = VetUI.fmtMonto(data.totales.monto_total);
+    document.getElementById("tfoot-cpc-cobrado").textContent = VetUI.fmtMonto(data.totales.monto_cobrado);
+    document.getElementById("tfoot-cpc-saldo").textContent = VetUI.fmtMonto(data.totales.saldo);
+
+    filtrarTablaCpc();
+}
+
+function filtrarTablaCpc() {
+    const q = document.getElementById("buscador-cpc").value.trim().toLowerCase();
+    const tbody = document.getElementById("tbody-cpc");
+    const lista = cpcFilas.filter((c) =>
+        !q || `${c.nombre} ${c.idcliente_qvet} ${c.telefono} ${c.convenio_folio}`.toLowerCase().includes(q)
+    );
+
+    if (!lista.length) {
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">Sin clientes que coincidan con los filtros.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = lista.map((c) => {
+        const atenuada = c.es_institucional || c.es_convenio || c.estado === "pagado" ? "opacity-75" : "";
+        const puedeWa = !c.es_institucional && !c.es_convenio && Boolean((c.telefono || "").trim());
+        return `<tr class="${atenuada}">
+            <td>
+                <div class="fw-semibold">${VetUI.escapeHtml(c.nombre)}</div>
+                <div class="text-muted small">ID QVET: ${VetUI.escapeHtml(c.idcliente_qvet)} ${c.convenio_folio ? `· <strong>${VetUI.escapeHtml(c.convenio_folio)}</strong>` : ""}</div>
+            </td>
+            <td class="text-nowrap">${VetUI.escapeHtml(c.telefono || "—")}</td>
+            <td class="text-center">${c.n_albaranes}</td>
+            <td class="text-nowrap">
+                <span class="dot-semaforo dot-${c.semaforo}"></span>${c.dias_antiguedad} d
+                <div class="text-muted small">${c.fecha_mas_antigua || ""}</div>
+            </td>
+            <td class="monto">${VetUI.fmtMonto(c.monto_total)}</td>
+            <td class="monto text-success">${VetUI.fmtMonto(c.monto_cobrado)}</td>
+            <td class="monto fw-semibold text-danger">${VetUI.fmtMonto(c.saldo)}</td>
+            <td><span class="chip-estado chip-${c.estado}">${VetUI.escapeHtml(c.estado.replace("_", " "))}</span></td>
+            <td class="text-nowrap small text-muted">${c.ultimo_contacto || "—"}</td>
+            <td class="text-end text-nowrap">
+                ${puedeWa ? `<button class="btn btn-sm btn-outline-success" title="Enviar WhatsApp" onclick="enviarWaCpc(${c.id}, this)"><i class="ti ti-brand-whatsapp"></i></button>` : ""}
+                <button class="btn btn-sm btn-outline-primary" title="Ver detalle y bitácora" onclick="abrirDetalleCpc(${c.id})"><i class="ti ti-eye"></i></button>
+            </td>
+        </tr>`;
+    }).join("");
+}
+
+async function enviarWaCpc(cid, btn) {
+    try {
+        const plantilla = document.getElementById("select-plantilla-wa").value;
+        const res = await VetUI.api(`/cuentas_por_cobrar/${cid}/whatsapp?plantilla=${encodeURIComponent(plantilla)}`, {}, btn);
+        if (!res) return;
+        window.open(res.url, "_blank");
+        await VetUI.api(`/cuentas_por_cobrar/${cid}/whatsapp-enviado`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ plantilla: res.plantilla, usuario: cpcRol }),
+        });
+        VetUI.toast("WhatsApp abierto y registrado en bitácora", "ok");
+        cargarCpc();
+    } catch (err) { VetUI.toast(err.message, "error", 4500); }
+}
+
+async function abrirDetalleCpc(cid) {
+    cpcClienteActual = cid;
+    document.getElementById("detalle-cpc-contenido").innerHTML = '<div class="text-muted py-4 text-center">Cargando expediente...</div>';
+    VetUI.abrirModal("modal-detalle-cpc");
+
+    const data = await VetUI.api(`/cuentas_por_cobrar/${cid}`);
+    const c = data.cliente;
+    document.getElementById("modal-detalle-cpc-titulo").textContent = `${c.nombre} (ID QVET: ${c.idcliente_qvet})`;
+
+    const albsHtml = (data.albaranes || []).map((a) => `
+        <tr>
+            <td>${VetUI.escapeHtml(a.num_albaran || a.codigo_albaran)}</td>
+            <td>${a.fecha_albaran}</td>
+            <td>${VetUI.escapeHtml(a.paciente || "—")}</td>
+            <td class="monto">${VetUI.fmtMonto(a.total_importe)}</td>
+            <td class="monto text-success">${VetUI.fmtMonto(a.cobrado_linea)}</td>
+            <td class="monto text-danger fw-semibold">${VetUI.fmtMonto(a.deuda)}</td>
+        </tr>`).join("");
+
+    const bitHtml = (data.bitacora || []).map((b) => `
+        <div class="border-bottom py-1 small">
+            <strong>${b.fecha} ${b.hora}</strong> · <span class="badge bg-secondary">${VetUI.escapeHtml(b.tipo_contacto)}</span>
+            ${b.resultado ? `<span class="badge bg-primary">${VetUI.escapeHtml(b.resultado)}</span>` : ""}
+            ${b.promesa_fecha ? `<span class="text-warning fw-semibold ms-1">Promesa: ${b.promesa_fecha} (${VetUI.fmtMonto(b.promesa_monto)})</span>` : ""}
+            <div class="text-muted">${VetUI.escapeHtml(b.observaciones || "")}</div>
+        </div>`).join("") || '<div class="text-muted small">Sin movimientos en bitácora.</div>';
+
+    document.getElementById("detalle-cpc-contenido").innerHTML = `
+        <div class="row g-3">
+            <div class="col-md-5">
+                <div class="card card-body p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-bold small">Datos y Estado</span>
+                        ${data.verificado_en_qvet ? '<span class="badge bg-success">Verificado en QVET</span>' : `<button class="btn btn-sm btn-warning" onclick="verificarQvetCpc(${c.id})">Marcar verificado QVET</button>`}
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label class="form-label small">Teléfono</label>
+                            <input type="text" id="det-tel" value="${VetUI.escapeHtml(c.telefono || "")}" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Estado</label>
+                            <select id="det-estado" class="form-select form-select-sm">
+                                ${["pendiente","contactado","promesa_pago","pagado","no_localizado","disputa"].map((e) => `<option value="${e}" ${c.estado === e ? "selected" : ""}>${e}</option>`).join("")}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small">Notas internas</label>
+                            <input type="text" id="det-notas" value="${VetUI.escapeHtml(c.notas_internas || "")}" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between mt-2">
+                            ${cpcRol === "admin" ? `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleInstitucionalCpc(${c.id}, ${c.es_institucional ? 0 : 1})">${c.es_institucional ? "Quitar institucional" : "Marcar institucional"}</button>` : "<span></span>"}
+                            <button type="button" class="btn btn-sm btn-primary" onclick="guardarEstadoCpc(${c.id})">Guardar cambios</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card card-body p-3 mt-2">
+                    <div class="fw-bold small mb-2">Registrar en bitácora</div>
+                    <form onsubmit="guardarBitacoraCpc(event, ${c.id})" class="row g-2">
+                        <div class="col-6">
+                            <select name="tipo_contacto" class="form-select form-select-sm">
+                                <option value="llamada">Llamada</option>
+                                <option value="whatsapp">WhatsApp</option>
+                                <option value="visita">Visita</option>
+                                <option value="email">Email</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <select name="resultado" class="form-select form-select-sm">
+                                <option value="contestado">Contestado</option>
+                                <option value="sin_respuesta">Sin respuesta</option>
+                                <option value="buzon">Buzón</option>
+                                <option value="promesa_pago">Promesa de pago</option>
+                                <option value="pago_realizado">Pago realizado</option>
+                                <option value="disputa">Disputa</option>
+                            </select>
+                        </div>
+                        <div class="col-6"><input type="date" name="promesa_fecha" class="form-control form-control-sm" title="Fecha promesa"></div>
+                        <div class="col-6"><input type="number" step="0.01" name="promesa_monto" placeholder="Monto promesa" class="form-control form-control-sm"></div>
+                        <div class="col-12"><input type="text" name="observaciones" placeholder="Observaciones..." class="form-control form-control-sm"></div>
+                        <div class="col-12 text-end"><button type="submit" class="btn btn-sm btn-success">Agregar entrada</button></div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="col-md-7">
+                <div class="fw-bold small mb-1">Albaranes pendientes (${data.albaranes.length})</div>
+                <div class="table-responsive border rounded mb-3" style="max-height: 210px;">
+                    <table class="table table-sm vet-tabla">
+                        <thead><tr><th>Albarán</th><th>Fecha</th><th>Paciente</th><th class="text-end">Total</th><th class="text-end">Cobrado</th><th class="text-end">Deuda</th></tr></thead>
+                        <tbody>${albsHtml}</tbody>
+                    </table>
+                </div>
+                <div class="fw-bold small mb-1">Historial de bitácora</div>
+                <div class="border rounded p-2 bg-light" style="max-height: 210px; overflow-y: auto;">${bitHtml}</div>
+            </div>
         </div>`;
-      await cargar();
-    } catch (e) {
-      // En error, restauramos el botón para poder reintentar
-      btn.disabled = false;
-      btn.classList.remove("d-none");
-      $("#importar-resultado").innerHTML =
-        `<div class="alert alert-danger mb-0">${e.message}</div>`;
-    } finally {
-      $("#btn-importar-submit").disabled = false;
-    }
-  });
+}
 
-  $("#detalle-cerrar").addEventListener("click", () => $("#modal-detalle").close());
+async function verificarQvetCpc(cid) {
+    await VetUI.api(`/cuentas_por_cobrar/${cid}/verificar-qvet`, { method: "POST" });
+    VetUI.toast("Cuenta verificada en QVET", "ok");
+    abrirDetalleCpc(cid);
+}
 
-  $("#detalle-guardar").addEventListener("click", async () => {
-    if (!CLIENTE_ACTUAL) return;
-    const body = {
-      estado: $("#detalle-estado").value,
-      prioridad: $("#detalle-prioridad").value,
-      proximo_contacto: $("#detalle-proximo").value,
-      notas_internas: $("#detalle-notas").value,
-      telefono: $("#detalle-telefono").value.trim(),
-      email: $("#detalle-email").value.trim(),
-      rfc: $("#detalle-rfc").value.trim(),
-    };
-    const r = await fetch(`/cuentas_por_cobrar/${CLIENTE_ACTUAL.id}/estado`, {
-      method: "POST", headers: {"Content-Type":"application/json"},
-      body: JSON.stringify(body),
+async function guardarEstadoCpc(cid) {
+    try {
+        await VetUI.api(`/cuentas_por_cobrar/${cid}/estado`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                telefono: document.getElementById("det-tel").value,
+                estado: document.getElementById("det-estado").value,
+                notas_internas: document.getElementById("det-notas").value,
+            }),
+        });
+        VetUI.toast("Cambios guardados", "ok");
+        cargarCpc();
+    } catch (err) { VetUI.toast(err.message, "error"); }
+}
+
+async function toggleInstitucionalCpc(cid, valor) {
+    await VetUI.api(`/cuentas_por_cobrar/${cid}/institucional`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ institucional: valor, usuario: cpcRol }),
     });
-    const data = await r.json();
-    if (!r.ok) { alert(data.error || "Error"); return; }
-    $("#modal-detalle").close();
-    await cargar();
-  });
+    VetUI.cerrarModal("modal-detalle-cpc");
+    cargarCpc();
+}
 
-  $("#detalle-verificar-qvet").addEventListener("click", async () => {
-    if (!CLIENTE_ACTUAL) return;
-    const r = await fetch(`/cuentas_por_cobrar/${CLIENTE_ACTUAL.id}/verificar-qvet`, {
-      method: "POST", headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({usuario: ""}),
-    });
-    if (!r.ok) { alert("Error al verificar"); return; }
-    VERIFICADO = true;
-    await abrirDetalle(CLIENTE_ACTUAL.id);
-  });
-
-  $("#form-bitacora").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    if (!CLIENTE_ACTUAL) return;
-    const fd = new FormData(ev.target);
+async function guardarBitacoraCpc(e, cid) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
     const body = Object.fromEntries(fd.entries());
-    body.promesa_monto = parseFloat(body.promesa_monto || 0);
-    const r = await fetch(`/cuentas_por_cobrar/${CLIENTE_ACTUAL.id}/bitacora`, {
-      method: "POST", headers: {"Content-Type":"application/json"},
-      body: JSON.stringify(body),
-    });
-    const data = await r.json();
-    if (!r.ok) { alert(data.detail || "Error"); return; }
-    if (data.sugerencia) alert(data.sugerencia);
-    await abrirDetalle(CLIENTE_ACTUAL.id);
-  });
+    body.usuario = cpcRol;
+    try {
+        const res = await VetUI.api(`/cuentas_por_cobrar/${cid}/bitacora`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        VetUI.toast(res.sugerencia || "Bitácora actualizada", "ok");
+        abrirDetalleCpc(cid);
+        cargarCpc();
+    } catch (err) { VetUI.toast(err.message, "error"); }
+}
 
-  // Filtros
-  ["f-estado","f-semaforo","f-desde","f-hasta","f-solo-vencidas"].forEach(id => {
-    $("#"+id).addEventListener("change", cargar);
-  });
-  let tq;
-  $("#f-q").addEventListener("input", () => {
-    clearTimeout(tq);
-    tq = setTimeout(() => pintar({filas: FILAS, totales: {
-      n: FILAS.length,
-      monto_total: FILAS.reduce((s,f)=>s+f.monto_total,0),
-      monto_cobrado: FILAS.reduce((s,f)=>s+f.monto_cobrado,0),
-      saldo: FILAS.reduce((s,f)=>s+f.saldo,0),
-    }}), 150);
-  });
-  $("#btn-limpiar").addEventListener("click", () => {
-    ["f-estado","f-semaforo","f-desde","f-hasta","f-q"].forEach(id => $("#"+id).value = "");
-    $("#f-solo-vencidas").checked = false;
-    cargar();
-  });
+document.getElementById("form-importar-cpc").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        const res = await VetUI.api(`/cuentas_por_cobrar/importar?rol=${cpcRol}`, { method: "POST", body: new FormData(e.target) }, document.getElementById("btn-submit-importar"));
+        VetUI.cerrarModal("modal-importar-cpc");
+        VetUI.toast(`Importado: ${res.clientes_nuevos} nuevos, ${res.clientes_actualizados} actualizados`, "ok", 4500);
+        cargarCpc();
+    } catch (err) { VetUI.toast(err.message, "error"); }
+});
 
-  $("#btn-limpiar-basura").addEventListener("click", async () => {
-    if (!confirm("Se eliminarán los clientes basura (ID inválido o sin albaranes, sin bitácora).\n\n¿Continuar?")) return;
+async function reverificarConveniosCpc() {
+    VetUI.cerrarMenusMas();
+    const res = await VetUI.api("/cuentas_por_cobrar/reverificar-convenios", { method: "POST" });
+    VetUI.toast(`Cruce listo: ${res.marcados} marcados, ${res.desmarcados} desmarcados`, "ok");
+    cargarCpc();
+}
 
-    const r = await fetch("/cuentas_por_cobrar/limpiar-basura", {method: "POST"});
-    const data = await r.json();
-    if (data.ok) {
-      alert(`Eliminados: ${data.total}`);
-      await cargar();
-    } else {
-      alert("Error al limpiar");
-    }
-  });
+async function limpiarBasuraCpc() {
+    VetUI.cerrarMenusMas();
+    const res = await VetUI.api("/cuentas_por_cobrar/limpiar-basura", { method: "POST" });
+    VetUI.toast(`Limpieza lista: ${res.total} registros eliminados`, "ok");
+    cargarCpc();
+}
 
-  $("#f-incluir-institucionales").addEventListener("change", cargar);
-
-  cargar();
-})();
+initCpc();
 </script>
 {% endblock %}

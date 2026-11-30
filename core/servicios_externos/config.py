@@ -1,7 +1,7 @@
-import json
-from pathlib import Path
-
-from shared.rutas import SERVICIOS_EXTERNOS_CONFIG as RUTA
+# -*- coding: utf-8 -*-
+"""Configuración de conceptos y tipos de pago de Servicios Externos."""
+from shared.json_store import guardar_json, leer_json
+from shared.rutas import SERVICIOS_EXTERNOS_CONFIG
 
 DEFAULTS = {
     "conceptos": ["Incineración", "Hemograma"],
@@ -10,28 +10,10 @@ DEFAULTS = {
 
 
 def cargar() -> dict:
-    if not RUTA.exists():
-        RUTA.write_text(
-            json.dumps(DEFAULTS, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return {"conceptos": list(DEFAULTS["conceptos"]),
-                "tipos_pago": list(DEFAULTS["tipos_pago"])}
-    try:
-        cfg = json.loads(RUTA.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {"conceptos": list(DEFAULTS["conceptos"]),
-                "tipos_pago": list(DEFAULTS["tipos_pago"])}
-    cfg.setdefault("conceptos", list(DEFAULTS["conceptos"]))
-    cfg.setdefault("tipos_pago", list(DEFAULTS["tipos_pago"]))
+    cfg = leer_json(SERVICIOS_EXTERNOS_CONFIG, DEFAULTS)
+    if not SERVICIOS_EXTERNOS_CONFIG.exists():
+        guardar_json(SERVICIOS_EXTERNOS_CONFIG, cfg)
     return cfg
-
-
-def guardar(cfg: dict) -> None:
-    RUTA.write_text(
-        json.dumps(cfg, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
 
 
 def agregar_concepto(valor: str) -> dict:
@@ -39,5 +21,5 @@ def agregar_concepto(valor: str) -> dict:
     valor = (valor or "").strip()
     if valor and valor not in cfg["conceptos"]:
         cfg["conceptos"].append(valor)
-        guardar(cfg)
+        guardar_json(SERVICIOS_EXTERNOS_CONFIG, cfg)
     return cfg

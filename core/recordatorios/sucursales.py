@@ -1,5 +1,6 @@
-# core/recordatorios/sucursales.py
-from core.rutas_recordatorios import CONFIG_FILE, cargar_json, guardar_json
+# -*- coding: utf-8 -*-
+from core.rutas_recordatorios import CONFIG_FILE
+from shared.json_store import guardar_json, leer_json
 
 _DEFAULT = {
     "sucursal_activa": "BAALAK_CENTRAL",
@@ -11,13 +12,13 @@ _DEFAULT = {
 
 
 def cargar_sucursales() -> dict:
-    return cargar_json(CONFIG_FILE, _DEFAULT.copy())
+    return leer_json(CONFIG_FILE, _DEFAULT)
 
 
 def sucursal_activa() -> dict:
     cfg = cargar_sucursales()
     sid = cfg.get("sucursal_activa", "BAALAK_CENTRAL")
-    return cfg["sucursales"].get(sid, {"nombre": sid, "id": sid})
+    return cfg.get("sucursales", {}).get(sid, {"nombre": sid, "id": sid})
 
 
 def nombre_clinica_activa() -> str:

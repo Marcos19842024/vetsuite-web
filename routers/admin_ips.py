@@ -1,51 +1,47 @@
-from fastapi import APIRouter, Request, Form
+# -*- coding: utf-8 -*-
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-
 from core import permisos_ip
 from shared.templates_shared import templates
 
-router = APIRouter(prefix="/admin_ips", tags=["admin ips"])
+router = APIRouter(prefix="/admin_ips", tags=["admin_ips"], dependencies=[Depends(permisos_ip.requiere_admin)])
 
 
 @router.get("", response_class=HTMLResponse)
-async def panel(request: Request):
-    assert request.client is not None
-    if not permisos_ip.es_admin(request.client.host):
-        return HTMLResponse("No autorizado", status_code=403)
+def vista_admin_ips(request: Request):
     cfg = permisos_ip.cargar()
+    ip_actual = request.client.host if request.client else ""
     return templates.TemplateResponse(
         "admin_ips.html",
-        {"request": request, "cfg": cfg, "ip_actual": request.client.host},
+        {
+            "request": request,
+            "ips": cfg.get("ips", {}),
+            "admin_ips": cfg.get("admin_ips", []),
+            "modulos_disponibles": permisos_ip.MODULOS_DISPONIBLES,
+            "nombres_modulos": permisos_ip.NOMBRES_MODULOS,
+            "ip_actual": ip_actual,
+        },
     )
 
 
 @router.post("/guardar")
-async def guardar(
-    request: Request,
-    ip: str = Form(...),
-    nombre: str = Form(""),
-    modulos: list[str] = Form(default=[]),
-):
-    assert request.client is not None
-    if not permisos_ip.es_admin(request.client.host):
-        return HTMLResponse("No autorizado", status_code=403)
-    ip = ip.strip()
-    nombre = nombre.strip()
-    cfg = permisos_ip.cargar()
-    if not modulos:
-        cfg["ips"].pop(ip, None)
-    else:
-        cfg["ips"][ip] = {"nombre": nombre, "modulos": list(modulos)}
-    permisos_ip.guardar(cfg)
+def guardar_ip(ip: str = Form(...), nombre: str = Form(""), modulos: list[str] = Form([])):
+    ip_limpia = ip.strip()
+    if ip_limpia:
+        cfg = permisos_ip.cargar()
+        cfg["ips"][ip_limpia] = {
+            "nombre": nombre.strip(),
+            "modulos": [m for m in modulos if m in permisos_ip.MODULOS_DISPONIBLES],
+        }
+        permisos_ip.guardar(cfg)
     return RedirectResponse("/admin_ips", status_code=303)
 
 
 @router.post("/eliminar")
-async def eliminar(request: Request, ip: str = Form(...)):
-    assert request.client is not None
-    if not permisos_ip.es_admin(request.client.host):
-        return HTMLResponse("No autorizado", status_code=403)
+def eliminar_ip(ip: str = Form(...)):
+    ip_limpia = ip.strip()
     cfg = permisos_ip.cargar()
-    cfg["ips"].pop(ip, None)
-    permisos_ip.guardar(cfg)
+    if ip_limpia in cfg["ips"] and ip_limpia != "127.0.0.1":
+        del cfg["ips"][ip_limpia]
+        permisos_ip.guardar(cfg)
     return RedirectResponse("/admin_ips", status_code=303)

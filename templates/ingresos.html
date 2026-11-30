@@ -1,151 +1,135 @@
 {% extends "base.html" %}
-{% block title %}Ingresos{% endblock %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Ingresos — VetSuite Web{% endblock %}
+
 {% block content %}
-<!-- Header -->
-<div class="page-header mb-3">
-    <div class="row align-items-center">
-        <div class="col">
-            <h2 class="page-title">
-                Ingresos
-                {% if resumen %}
-                    <span class="text-secondary fw-normal" style="font-size: .85rem; margin-left: .75rem;">
-                        {{ resumen }}.
-                    </span>
-                {% endif %}
-                {% if productos %}
-                    <span class="text-secondary fw-normal" style="font-size: .85rem; margin-left: .75rem;">
-                        Factura procesada: revisa los productos y confirma en el formulario.
-                    </span>
-                {% endif %}
-            </h2>
-        </div>
+{% set badges = [] %}
+{% if rechazados_count > 0 %}
+    {% set _ = badges.append({"texto": rechazados_count ~ " con incidencias", "clase": "bg-warning"}) %}
+{% endif %}
+{% set _ = badges.append({"texto": rows|length ~ " facturas · " ~ (total | moneda), "clase": "bg-primary"}) %}
+
+{{ ui.header("Ingresos", "Facturas CFDI de venta, sincronización Gmail y reportes", badges) }}
+
+{% if resumen %}
+<div class="alert alert-info py-2 px-3 small d-flex justify-content-between align-items-center mb-2">
+    <span>{{ resumen }}</span>
+    <a href="/ingresos" class="btn-close"></a>
+</div>
+{% endif %}
+
+{# Toolbar principal estandarizado #}
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Descargar Gmail", "ti-mail-down", "btn-outline-primary", onclick="VetUI.abrirModal('modal-gmail')") }}
+        {{ ui.boton("Subir XML + PDF", "ti-upload", "btn-outline-primary", onclick="VetUI.abrirModal('modal-subir')") }}
+        {{ ui.boton("Registro manual", "ti-plus", "btn-outline-secondary", onclick="VetUI.abrirModal('modal-nuevo')") }}
+    </div>
+
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success",
+            href="/ingresos/excel?desde=" ~ filtros.desde ~ "&hasta=" ~ filtros.hasta ~ "&sucursal=" ~ filtros.sucursal) }}
+        {{ ui.boton("Ver registros", "ti-folders", "btn-outline-secondary", onclick="abrirArbolIngresos()") }}
+
+        {% set items_mas = [
+            {"texto": "Catálogo QVET", "icono": "ti-book", "href": "/ingresos/catalogo"},
+            {"texto": "Reclasificar productos", "icono": "ti-tags", "href": "/ingresos/reclasificar"},
+            {"texto": "Rechazados / Sin PDF (" ~ rechazados_count ~ ")", "icono": "ti-alert-triangle", "href": "/ingresos/rechazados"},
+            {"separador": True},
+            {"texto": "Revisar histórico sin datos", "icono": "ti-refresh", "onclick": "enviarPost('/ingresos/revisar-todo')"},
+            {"texto": "Detectar sucursales pendientes", "icono": "ti-building", "onclick": "enviarPost('/ingresos/reclasificar-sucursales')"},
+            {"texto": "Configurar Gmail", "icono": "ti-settings", "onclick": "VetUI.abrirModal('modal-config-gmail')"},
+            {"separador": True},
+            {"texto": "Resetear módulo Ingresos", "icono": "ti-trash", "clase": "text-danger", "onclick": "confirmarResetIngresos()"},
+        ] %}
+        {{ ui.menu_mas(items_mas) }}
     </div>
 </div>
 
-<!-- Barra de herramientas -->
-<div class="card mb-3">
-    <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
-        <div class="btn-list">
-            <button type="button" class="btn btn-outline-primary btn-sm" onclick="abrirModalDescarga()" {% if not gmail_configurado %}disabled title="Configura Gmail primero"{% endif %}>
-                <i class="ti ti-cloud-download me-1" style="font-size: 1.15rem;"></i> Descargar de Gmail
-            </button>
-            <button
-                type="button" class="btn btn-outline-secondary btn-sm"
-                onclick="abrirModalReportes()">
-                <i class="ti ti-list me-1" style="font-size: 1.15rem;"></i>
-                Ver registros
-            </button>
-            <span class="vr mx-2"></span>
-            <button type="button" class="btn btn-outline-primary btn-sm" onclick="document.getElementById('modal-zip').showModal()">
-                <i class="ti ti-file-type-zip me-1" style="font-size: 1.15rem;"></i>
-                ZIP mensual
-            </button>
-            <a
-                href="/ingresos/excel{% if filtros.desde or filtros.hasta or filtros.sucursal %}?desde={{ filtros.desde }}&hasta={{ filtros.hasta }}&sucursal={{ filtros.sucursal }}{% endif %}"
-                class="btn btn-outline-success btn-sm">
-                <i class="ti ti-file-type-xls me-1" style="font-size: 1.15rem;"></i>
-                Generar reporte
-            </a>
-        </div>
-        
-        {# Menú "⋯ Más" #}
-        <div class="ms-auto btn-list">
-            <div class="dropdown">
-                <button class="btn btn-outline-secondary btn-sm dropdown-toggle" data-bs-toggle="dropdown">
-                    ⋯ Más
-                </button>
-                <div class="dropdown-menu dropdown-menu-end">
-                    <form method="post" action="/ingresos/revisar-todo">
-                        <button type="submit" class="dropdown-item" onclick="return confirm('Reprocesar facturas sin datos_json?')"><i class="ti ti-history me-1" style="font-size: 1.15rem;"></i> Revisar histórico</button>
-                    </form>
-                    <div class="dropdown-divider"></div>
-                    <a class="dropdown-item" href="/ingresos/catalogo">
-                        <i class="ti ti-book me-1" style="font-size: 1.15rem;"></i> Ver catálogo
-                    </a>
-                    <a class="dropdown-item" href="/ingresos/reclasificar">
-                        <i class="ti ti-tag me-1" style="font-size: 1.15rem;"></i> Reclasificar
-                    </a>
-                    <div class="dropdown-divider"></div>
-                    <form method="post" action="/ingresos/reclasificar-sucursales">
-                        <button type="submit" class="dropdown-item">
-                            <i class="ti ti-refresh me-1" style="font-size: 1.15rem;"></i> Re-clasificar sucursales
-                        </button>
-                    </form>
-                    <a class="dropdown-item d-flex justify-content-between" href="/ingresos/rechazados">
-                        <i class="ti ti-x me-1" style="font-size: 1.15rem;"></i> Rechazados
-                        {% if rechazados_count > 0 %}<span class="badge bg-danger text-white ms-2">{{ rechazados_count }}</span>{% endif %}
-                    </a>
-                    <div class="dropdown-divider"></div>
-                    <form method="post" action="/ingresos/reset" onsubmit="return confirmarReset(event)">
-                        <button type="submit" class="dropdown-item text-danger"><i class="ti ti-trash me-1" style="font-size: 1.15rem;"></i> Reset Ingresos</button>
-                    </form>
-                </div>
-            </div>
-        </div>
+{# Barra de filtros unificada #}
+<form method="get" action="/ingresos" class="vet-filtros">
+    <div class="vet-filtro-item">
+        <label>Desde</label>
+        <input type="date" name="desde" value="{{ filtros.desde }}" class="form-control form-control-sm">
     </div>
-</div>
-
-<!-- Filtros -->
-<div class="card mb-3">
-    <div class="card-body py-2">
-        <form method="get" action="/ingresos" class="row g-2 align-items-end">
-            <div class="col-md-3">
-                <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Desde</label>
-                <input type="date" class="form-control form-control-sm" name="desde" value="{{ filtros.desde }}" onchange="this.form.submit()">
-            </div>
-            <div class="col-md-3">
-                <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Hasta</label>
-                <input type="date" class="form-control form-control-sm" name="hasta" value="{{ filtros.hasta }}" onchange="this.form.submit()">
-            </div>
-            <div class="col-md-3">
-                <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Sucursal</label>
-                <select class="form-select form-select-sm" name="sucursal" onchange="this.form.submit()">
-                    <option value="">Todas</option>
-                    {% for s in sucursales %}
-                    <option value="{{ s }}" {% if s == filtros.sucursal %}selected{% endif %}>{{ s }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-auto ms-auto">
-                <a href="/ingresos" class="btn btn-outline-secondary btn-sm">Limpiar</a>
-            </div>
-        </form>
+    <div class="vet-filtro-item">
+        <label>Hasta</label>
+        <input type="date" name="hasta" value="{{ filtros.hasta }}" class="form-control form-control-sm">
     </div>
-</div>
+    <div class="vet-filtro-item">
+        <label>Sucursal</label>
+        <select name="sucursal" class="form-select form-select-sm">
+            <option value="">Todas</option>
+            {% for s in sucursales %}
+            <option value="{{ s }}" {% if filtros.sucursal == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="vet-filtro-item">
+        <label>Búsqueda rápida</label>
+        <input type="text" id="buscador-ingresos" placeholder="Cliente, folio, RFC..." class="form-control form-control-sm" style="width: 210px;">
+    </div>
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Filtrar", "ti-filter", "btn-outline-primary", tipo="submit") }}
+        {% if filtros.desde or filtros.hasta or filtros.sucursal %}
+        {{ ui.boton("Limpiar", "ti-x", "btn-outline-secondary", href="/ingresos") }}
+        {% endif %}
+    </div>
+</form>
 
-<!-- Tabla -->
-<div class="card">
-    <div class="tabla-scroll">
-        <table class="table table-vcenter table-sm table-hover card-table table-striped">
+{# Tabla principal #}
+<div class="card tabla-full">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
             <thead>
                 <tr>
                     <th>Fecha</th>
                     <th>Folio</th>
                     <th>Cliente</th>
                     <th>RFC</th>
-                    <th class="text-end">Total</th>
                     <th>Sucursal</th>
-                    <th>Notas</th>
+                    <th>Notas / QVET</th>
+                    <th class="text-end">Total</th>
+                    <th class="text-center">Archivos</th>
+                    <th class="text-end">Acciones</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="tbody-ingresos">
                 {% for r in rows %}
-                <tr data-id="{{ r.id }}" style="cursor: pointer;"
-                    title="Doble clic: ver PDF · Ctrl/Cmd + doble clic: ver XML">
-                    <td>{{ r.fecha }}</td>
-                    <td>{{ r.folio }}</td>
-                    <td class="text-truncate" style="max-width: 200px;">{{ r.cliente }}</td>
-                    <td>{{ r.rfc }}</td>
-                    <td class="text-end font-monospace">${{ "%.2f"|format(r.total) }}</td>
-                    <td>{% if r.sucursal %}{{ r.sucursal }}{% else %}<span class="badge bg-warning text-dark">Sin sucursal</span>{% endif %}</td>
-                    <td><small class="text-muted">{{ r.notas }}</small></td>
+                <tr data-busqueda="{{ r.fecha }} {{ r.folio }} {{ r.cliente }} {{ r.rfc }} {{ r.sucursal }} {{ r.notas }}">
+                    <td class="text-nowrap">{{ r.fecha }}</td>
+                    <td class="fw-semibold">{{ r.folio or "—" }}</td>
+                    <td>{{ r.cliente or "—" }}</td>
+                    <td class="text-muted small">{{ r.rfc or "" }}</td>
+                    <td>
+                        {% if r.sucursal %}
+                        <span class="badge bg-primary">{{ r.sucursal }}</span>
+                        {% else %}
+                        <span class="badge bg-warning">Sin sucursal</span>
+                        {% endif %}
+                    </td>
+                    <td class="small text-muted">{{ r.notas or "" }}</td>
+                    <td class="monto fw-semibold">{{ r.total | moneda }}</td>
+                    <td class="text-center text-nowrap">
+                        <a href="/ingresos/ver-pdf/{{ r.id }}" target="_blank" class="btn btn-sm btn-outline-danger" title="Ver PDF">PDF</a>
+                        <a href="/ingresos/ver-xml/{{ r.id }}" target="_blank" class="btn btn-sm btn-outline-secondary" title="Ver XML">XML</a>
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <a href="/ingresos/editar/{{ r.id }}" class="btn btn-sm btn-outline-primary" title="Editar"><i class="ti ti-edit"></i></a>
+                        <button type="button" class="btn btn-sm btn-outline-danger" title="Borrar" onclick="borrarIngreso({{ r.id }})"><i class="ti ti-trash"></i></button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center text-muted py-4">No hay ingresos registrados con los filtros actuales.</td>
                 </tr>
                 {% endfor %}
             </tbody>
             <tfoot>
                 <tr>
-                    <td colspan="4" class="fw-bold">TOTAL</td>
-                    <td class="text-end font-monospace fw-bold">${{ "%.2f"|format(total) }}</td>
+                    <td colspan="6" class="text-end">TOTAL ({{ rows|length }} facturas):</td>
+                    <td class="monto">{{ total | moneda }}</td>
                     <td colspan="2"></td>
                 </tr>
             </tfoot>
@@ -153,451 +137,291 @@
     </div>
 </div>
 
-<!-- ============================================================
-     MODAL: Descarga de Gmail
-     ============================================================ -->
-<dialog id="modal-descarga">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-cloud-download me-1" style="font-size: 1.15rem;"></i> Descargar facturas de Gmail</h5>
-            <button type="button" class="btn-close btn-sm" onclick="document.getElementById('modal-descarga').close()"></button>
-        </div>
-        <div class="modal-body">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <span class="text-muted small">Configuración de la cuenta:</span>
-                <button
-                    type="button"
-                    class="btn btn-sm btn-outline-secondary btn-sm"
-                    onclick="document.getElementById('modal-descarga').close(); document.getElementById('modal-config-gmail').showModal();">
-                    <i class="ti ti-settings me-1" style="font-size: 1.15rem;"></i> Editar credenciales
-                </button>
-            </div>
-            <hr class="my-3">
-
-            <div class="mb-4">
-                <label class="form-check">
-                    <input class="form-check-input" type="radio" name="modo" value="no_leidos" checked>
-                    <span class="form-check-label">Solo no leídos</span>
-                </label>
-                <label class="form-check">
-                    <input class="form-check-input" type="radio" name="modo" value="rango">
-                    <span class="form-check-label">Rango de fechas</span>
-                </label>
-                <label class="form-check">
-                    <input class="form-check-input" type="radio" name="modo" value="ultimos">
-                    <span class="form-check-label">Últimos <input type="number" name="valor_n" value="10" class="form-control d-inline-block" style="width: 80px; margin: 0 5px;"> días</span>
-                </label>
-            </div>
-            
-            <div id="campos-rango" style="display:none;" class="row g-3 mb-4">
-                <div class="col-6">
-                    <label class="form-label">Desde</label>
-                    <input type="date" name="desde" class="form-control">
-                </div>
-                <div class="col-6">
-                    <label class="form-label">Hasta</label>
-                    <input type="date" name="hasta" class="form-control">
-                </div>
-            </div>
-
-            <div id="progreso-wrap" style="display:none;">
-                <div class="progress mb-2">
-                    <div id="barra-fill" class="progress-bar progress-bar-indeterminate"></div>
-                </div>
-                <p id="progreso-texto" class="text-muted small"></p>
-                <pre id="progreso-log" class="log-box"></pre>
-            </div>
-        </div>
-        <div class="modal-footer">
-            <button type="button" id="btn-descargar" class="btn btn-outline-primary btn-sm"> Iniciar descarga</button>
-        </div>
+{# Modal: Descargar Gmail #}
+{% call ui.modal("modal-gmail", "Descargar facturas desde Gmail", "md") %}
+    {% if not gmail_configurado %}
+    <div class="alert alert-warning small">
+        Falta configurar la cuenta de Gmail.
+        <a href="#" onclick="event.preventDefault(); VetUI.cerrarModal('modal-gmail'); VetUI.abrirModal('modal-config-gmail');">Configurar ahora</a>
     </div>
-</dialog>
-
-<!-- ============================================================
-     MODAL: Configuración Gmail
-     ============================================================ -->
-<dialog id="modal-config-gmail">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-settings me-1" style="font-size: 1.15rem;"></i> Configuración de Gmail</h5>
-            <button type="button" class="btn-close btn-sm" onclick="document.getElementById('modal-config-gmail').close(); abrirModalDescarga()"></button>
+    {% endif %}
+    <form id="form-gmail" class="row g-2">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Modo de descarga</label>
+            <select name="modo" id="gmail-modo" class="form-select form-select-sm" onchange="toggleModoGmail()">
+                <option value="no_leidos">Solo correos no leídos</option>
+                <option value="ultimos">Últimos N días</option>
+                <option value="rango">Rango de fechas específico</option>
+            </select>
         </div>
-        <form id="form-config-gmail" action="/config_gmail">
-            <div class="modal-body">
-                <div class="mb-3">
-                    <label class="form-label">Correo (Gmail)</label>
-                    <input type="email" name="usuario" class="form-control" required value="{{ cfg.usuario or '' }}" placeholder="tucorreo@gmail.com">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Contraseña de aplicación</label>
-                    <input type="password" name="password_app" class="form-control" required value="{{ cfg.password_app or '' }}" placeholder="abcd efgh ijkl mnop">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Etiqueta de Gmail</label>
-                    <input type="text" name="etiqueta" class="form-control" required value="{{ cfg.etiqueta or '' }}" placeholder="FACTURAS BAALAK">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Filtro de remitente (opcional)</label>
-                    <input type="text" name="filtro_remitente" class="form-control" value="{{ cfg.filtro_remitente or '' }}" placeholder="qvet">
-                </div>
-                <div class="alert alert-info py-2 mb-0" style="font-size: 0.8rem;">
-                    <strong>¿Cómo obtener la contraseña?</strong><br>
-                    Ve a <a href="https://myaccount.google.com/security" target="_blank">Seguridad de Google</a>, activa la verificación en 2 pasos, y genera una "Contraseña de aplicación".
-                </div>
+        <div class="col-12 d-none" id="grupo-ultimos">
+            <label class="form-label small">Días hacia atrás</label>
+            <input type="number" name="valor_n" value="10" min="1" max="365" class="form-control form-control-sm">
+        </div>
+        <div class="col-6 d-none" id="grupo-desde">
+            <label class="form-label small">Desde</label>
+            <input type="date" name="desde" class="form-control form-control-sm">
+        </div>
+        <div class="col-6 d-none" id="grupo-hasta">
+            <label class="form-label small">Hasta</label>
+            <input type="date" name="hasta" class="form-control form-control-sm">
+        </div>
+        <div class="col-12 d-none" id="gmail-progreso-wrap">
+            <div class="progress mb-2" style="height: 8px;">
+                <div id="gmail-barra" class="progress-bar bg-primary" style="width: 0%"></div>
             </div>
-            <div class="modal-footer">
-                <button type="submit" class="btn btn-outline-primary btn-sm"> Guardar</button>
-            </div>
-        </form>
+            <pre id="gmail-log" class="log-box"></pre>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-iniciar-gmail">Iniciar descarga</button>
+        </div>
+    </form>
+{% endcall %}
+
+{# Modal: Configurar Gmail #}
+{% call ui.modal("modal-config-gmail", "Configuración de Gmail (IMAP)", "md") %}
+    <form id="form-config-gmail" class="row g-2">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Correo electrónico (Gmail) *</label>
+            <input type="email" name="usuario" required value="{{ cfg.usuario or '' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-12">
+            <label class="form-label small fw-bold">Contraseña de aplicación (16 caracteres)</label>
+            <input type="password" name="password_app" placeholder="{{ '•••••••••••• (guardada)' if cfg.password_app else 'Ingresa contraseña de aplicación' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Etiqueta de Gmail *</label>
+            <input type="text" name="etiqueta" required value="{{ cfg.etiqueta or 'INBOX' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small">Filtro remitente (opcional)</label>
+            <input type="text" name="filtro_remitente" value="{{ cfg.filtro_remitente or '' }}" placeholder="Ej. facturacion@..." class="form-control form-control-sm">
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-cfg-gmail">Guardar configuración</button>
+        </div>
+    </form>
+{% endcall %}
+
+{# Modal: Subir XML + PDF #}
+{% call ui.modal("modal-subir", "Subir factura manual (XML + PDF)", "sm") %}
+    <form method="post" action="/ingresos/subir" enctype="multipart/form-data" class="row g-2">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Archivo XML (CFDI 4.0)</label>
+            <input type="file" name="xml" accept=".xml" required class="form-control form-control-sm">
+        </div>
+        <div class="col-12">
+            <label class="form-label small fw-bold">Archivo PDF</label>
+            <input type="file" name="pdf" accept=".pdf" required class="form-control form-control-sm">
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-primary">Procesar archivos</button>
+        </div>
+    </form>
+{% endcall %}
+
+{# Modal: Registro manual o Edición #}
+{% call ui.modal("modal-nuevo", "Editar ingreso" if edit else "Nuevo ingreso manual", "md") %}
+    <form method="post" action="{{ '/ingresos/editar/' ~ edit.id if edit else '/ingresos/nuevo' }}" class="row g-2">
+        <div class="col-6">
+            <label class="form-label small">Fecha *</label>
+            <input type="date" name="fecha" required value="{{ edit.fecha if edit else '' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small">Sucursal</label>
+            <select name="sucursal" class="form-select form-select-sm">
+                <option value="">Sin sucursal</option>
+                <option value="Baalak" {% if edit and edit.sucursal == 'Baalak' %}selected{% endif %}>Baalak</option>
+                <option value="Prado" {% if edit and edit.sucursal == 'Prado' %}selected{% endif %}>Prado</option>
+            </select>
+        </div>
+        <div class="col-4">
+            <label class="form-label small">Folio</label>
+            <input type="text" name="folio" value="{{ edit.folio if edit else '' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-8">
+            <label class="form-label small">UUID / Folio Fiscal</label>
+            <input type="text" name="folio_fiscal" value="{{ edit.folio_fiscal if edit else '' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-8">
+            <label class="form-label small">Cliente</label>
+            <input type="text" name="cliente" value="{{ edit.cliente if edit else '' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-4">
+            <label class="form-label small">RFC</label>
+            <input type="text" name="rfc" value="{{ edit.rfc if edit else '' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-4">
+            <label class="form-label small">Total *</label>
+            <input type="number" step="0.01" name="total" required value="{{ edit.total if edit else '0' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-8">
+            <label class="form-label small">Notas / QVET</label>
+            <input type="text" name="notas" value="{{ edit.notas if edit else '' }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-primary">Guardar</button>
+        </div>
+    </form>
+{% endcall %}
+
+{# Modal: Previsualización de XML+PDF subido #}
+{% if prefill %}
+{% call ui.modal("modal-prefill", "Confirmar factura procesada", "lg") %}
+    {% if remisiones_con_problema %}
+    <div class="alert alert-danger small py-2">
+        <strong>Atención:</strong> Hay remisiones cuya suma de productos no coincide con el total impreso.
     </div>
-</dialog>
-
-<!-- ============================================================
-     MODAL: ZIP mensual
-     ============================================================ -->
-<dialog id="modal-zip">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-file-type-zip me-1" style="font-size: 1.15rem;"></i> Descargar ZIP mensual</h5>
-            <button type="button" class="btn-close btn-sm" onclick="document.getElementById('modal-zip').close()"></button>
-        </div>
-        <form method="get" action="/ingresos/zip">
-            <div class="modal-body">
-                <p class="text-muted small mb-3">Incluye el Excel del mes + todos los XML y PDF de la sucursal seleccionada.</p>
-                <div class="row g-3">
-                    <div class="col-md-4">
-                        <label class="form-label">Año</label>
-                        <input type="number" name="anio" class="form-control" required value="{{ anio_actual }}" min="2000" max="2100">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label">Mes</label>
-                        <select name="mes" class="form-select" required>
-                            {% for m in range(1, 13) %}
-                            <option value="{{ m }}" {% if m == mes_actual %}selected{% endif %}>{{ m }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label">Sucursal</label>
-                        <select name="sucursal" class="form-select" required>
-                            <option value="Baalak">Baalak</option>
-                            <option value="Prado">Prado</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="submit" class="btn btn-outline-primary btn-sm"> Descargar ZIP</button>
-            </div>
-        </form>
+    {% endif %}
+    {% if avisos or no_catalogados %}
+    <div class="alert alert-warning small py-2">
+        Productos nuevos sin catalogar: <strong>{{ no_catalogados|length }}</strong> · Reclasificados a U: <strong>{{ avisos|length }}</strong>.
     </div>
-</dialog>
+    {% endif %}
+    <form method="post" action="/ingresos/guardar-con-datos" class="row g-2">
+        <input type="hidden" name="datos_json" value='{{ prefill.datos_json }}'>
+        <div class="col-4">
+            <label class="form-label small">Fecha *</label>
+            <input type="date" name="fecha" required value="{{ prefill.fecha }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-4">
+            <label class="form-label small">Folio</label>
+            <input type="text" name="folio" value="{{ prefill.folio }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-4">
+            <label class="form-label small">Sucursal *</label>
+            <select name="sucursal" required class="form-select form-select-sm">
+                <option value="">Selecciona...</option>
+                <option value="Baalak" {% if prefill.sucursal == 'Baalak' %}selected{% endif %}>Baalak</option>
+                <option value="Prado" {% if prefill.sucursal == 'Prado' %}selected{% endif %}>Prado</option>
+            </select>
+        </div>
+        <div class="col-8">
+            <label class="form-label small">Cliente</label>
+            <input type="text" name="cliente" value="{{ prefill.cliente }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-4">
+            <label class="form-label small">Total</label>
+            <input type="number" step="0.01" name="total" value="{{ prefill.total }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-8">
+            <label class="form-label small">UUID</label>
+            <input type="text" name="folio_fiscal" value="{{ prefill.folio_fiscal }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-4">
+            <label class="form-label small">QVET / Notas</label>
+            <input type="text" name="notas" value="{{ prefill.notas }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <a href="/ingresos" class="btn btn-sm btn-outline-secondary">Descartar</a>
+            <button type="submit" class="btn btn-sm btn-outline-primary">Guardar factura</button>
+        </div>
+    </form>
+{% endcall %}
+{% endif %}
 
-<!-- MODAL: Reportes (árbol Año → Mes → Sucursal) -->
-<dialog id="modal-reportes" style="max-width: 720px; width: 90vw;">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h5 class="modal-title"><i class="ti ti-list me-1" style="font-size: 1.15rem;"></i> Reportes disponibles</h5>
-            <button type="button" class="btn-close btn-sm"
-                    onclick="document.getElementById('modal-reportes').close()"></button>
-        </div>
-        <div class="modal-body" style="max-height: 70vh; overflow: auto;">
-            <div id="arbol-reportes">
-                <div class="text-muted text-center py-4">Cargando...</div>
-            </div>
-        </div>
-        <div class="modal-footer">
-            <span class="text-muted small me-auto" id="arbol-resumen"></span>
-        </div>
-    </div>
-</dialog>
+{{ ui.modal_arbol("modal-arbol-ingresos", "Registros de Ingresos por Año / Mes / Sucursal", "Haz clic en una sucursal para descargar el ZIP mensual.") }}
 
-<!-- ============================================================
-     JS
-     ============================================================ -->
+<form id="form-post-oculto" method="post" class="d-none"></form>
+{% endblock %}
+
+{% block scripts %}
 <script>
-    function abrirModalDescarga() {
-        document.getElementById('modal-descarga').showModal();
-    }
+VetUI.vincularBuscadorTabla("buscador-ingresos", "tbody-ingresos");
 
-    // ============================================================
-    // Modal de reportes (árbol jerárquico)
-    // ============================================================
-    const MESES_ES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
-                    'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+{% if edit %}VetUI.abrirModal("modal-nuevo");{% endif %}
+{% if prefill %}VetUI.abrirModal("modal-prefill");{% endif %}
 
-    async function abrirModalReportes() {
-        const modal = document.getElementById('modal-reportes');
-        const cont = document.getElementById('arbol-reportes');
-        const resumen = document.getElementById('arbol-resumen');
+function enviarPost(url) {
+    VetUI.cerrarMenusMas();
+    const f = document.getElementById("form-post-oculto");
+    f.action = url;
+    f.submit();
+}
 
-        modal.showModal();
-        cont.innerHTML = '<div class="text-muted text-center py-4">Cargando...</div>';
-        resumen.textContent = '';
+function borrarIngreso(id) {
+    if (!confirm("¿Eliminar este registro de ingreso?")) return;
+    enviarPost(`/ingresos/borrar/${id}`);
+}
 
-        try {
-            const resp = await fetch('/ingresos/arbol');
-            const data = await resp.json();
+function confirmarResetIngresos() {
+    VetUI.cerrarMenusMas();
+    if (!confirm("¿Seguro que deseas borrar TODOS los registros y archivos de Ingresos? (No borra catálogo ni config Gmail)")) return;
+    enviarPost("/ingresos/reset");
+}
 
-            if (!data || Object.keys(data).length === 0) {
-                cont.innerHTML = '<div class="text-muted text-center py-4">No hay registros aún.</div>';
-                return;
-            }
-
-            cont.innerHTML = '';
-            const ul = document.createElement('ul');
-            ul.className = 'arbol-reportes';
-
-            const anios = Object.keys(data).filter(k => k !== '_total').sort().reverse();
-            for (const anio of anios) {
-                ul.appendChild(crearNodoAnio(anio, data[anio]));
-            }
-            cont.appendChild(ul);
-
-            const tGlobal = data._total || {n: 0, total: 0};
-            resumen.textContent = `Total general: ${tGlobal.n} registros · $${fmt(tGlobal.total)}`;
-
-        } catch (e) {
-            cont.innerHTML = `<div class="text-danger text-center py-4">Error: ${e}</div>`;
-        }
-    }
-
-    function crearNodoAnio(anio, meses) {
-        const li = document.createElement('li');
-        const det = document.createElement('details');
-        const sum = document.createElement('summary');
-        const t = meses._total || {n: 0, total: 0};
-        sum.innerHTML = `<strong>📅 ${anio}</strong>
-                        <span class="text-muted small ms-2">${t.n} registros · $${fmt(t.total)}</span>`;
-        det.appendChild(sum);
-
-        const ulMes = document.createElement('ul');
-        const clavesMes = Object.keys(meses).filter(k => k !== '_total').sort();
-        for (const mes of clavesMes) {
-            ulMes.appendChild(crearNodoMes(anio, mes, meses[mes]));
-        }
-        det.appendChild(ulMes);
-        li.appendChild(det);
-        return li;
-    }
-
-    function crearNodoMes(anio, mes, sucursales) {
-        const li = document.createElement('li');
-        const det = document.createElement('details');
-        const sum = document.createElement('summary');
-        const t = sucursales._total || {n: 0, total: 0};
-        const nombreMes = MESES_ES[parseInt(mes) - 1] || mes;
-        sum.innerHTML = `<strong>📆 ${nombreMes}</strong>
-                        <span class="text-muted small ms-2">${t.n} registros · $${fmt(t.total)}</span>`;
-
-        // Doble clic: aplicar filtro mes completo (todas las sucursales)
-        sum.addEventListener('dblclick', (ev) => {
-            ev.preventDefault();
-            aplicarFiltro(anio, mes, '');
-        });
-        sum.title = 'Doble clic para ver todo el mes';
-
-        det.appendChild(sum);
-
-        const ulSuc = document.createElement('ul');
-        const clavesSuc = Object.keys(sucursales).filter(k => k !== '_total').sort();
-        for (const suc of clavesSuc) {
-            ulSuc.appendChild(crearNodoSucursal(anio, mes, suc, sucursales[suc]));
-        }
-        det.appendChild(ulSuc);
-        li.appendChild(det);
-        return li;
-    }
-
-    function crearNodoSucursal(anio, mes, sucursal, info) {
-        const li = document.createElement('li');
-        const a = document.createElement('a');
-        a.href = '#';
-        a.className = 'nodo-sucursal';
-        const nombreSuc = sucursal === '_sin_sucursal' ? 'Sin sucursal' : sucursal;
-        a.innerHTML = `🏢 ${nombreSuc}
-                    <span class="text-muted small ms-2">${info.n} registros · $${fmt(info.total)}</span>`;
-        a.addEventListener('click', (ev) => {
-            ev.preventDefault();
-            aplicarFiltro(anio, mes, sucursal === '_sin_sucursal' ? '' : sucursal);
-        });
-        li.appendChild(a);
-        return li;
-    }
-
-    function aplicarFiltro(anio, mes, sucursal) {
-        const params = new URLSearchParams();
-        if (anio && mes) {
-            const desde = `${anio}-${mes.padStart(2, '0')}-01`;
-            const ultimoDia = new Date(parseInt(anio), parseInt(mes), 0).getDate();
-            const hasta = `${anio}-${mes.padStart(2, '0')}-${String(ultimoDia).padStart(2, '0')}`;
-            params.set('desde', desde);
-            params.set('hasta', hasta);
-        }
-        if (sucursal) params.set('sucursal', sucursal);
-        document.getElementById('modal-reportes').close();
-        window.location = '/ingresos?' + params.toString();
-    }
-
-    function fmt(n) {
-        return (n || 0).toLocaleString('es-MX', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-    }
-
-    // Mostrar/ocultar campos de rango
-    const modalDescarga = document.getElementById('modal-descarga');
-    modalDescarga.querySelectorAll('input[name="modo"]').forEach(r => {
-        r.addEventListener('change', () => {
-            const val = modalDescarga.querySelector('input[name="modo"]:checked').value;
-            document.getElementById('campos-rango').style.display = (val === 'rango') ? 'flex' : 'none';
-        });
-    });
-
-    // --- Descarga de Gmail ---
-    document.getElementById('btn-descargar')?.addEventListener('click', async function() {
-        const modo = modalDescarga.querySelector('input[name="modo"]:checked').value;
-        const valorN = modalDescarga.querySelector('input[name="valor_n"]').value;
-        const desde = modalDescarga.querySelector('input[name="desde"]').value;
-        const hasta = modalDescarga.querySelector('input[name="hasta"]').value;
-
-        this.disabled = true;
-        document.getElementById('progreso-wrap').style.display = 'block';
-        document.getElementById('barra-fill').style.width = '0%';
-        document.getElementById('progreso-texto').textContent = 'Iniciando...';
-        document.getElementById('progreso-log').textContent = '';
-
-        const fd = new URLSearchParams();
-        fd.append('modo', modo);
-        fd.append('valor_n', valorN);
-        fd.append('desde', desde);
-        fd.append('hasta', hasta);
-
-        try {
-            const resp = await fetch('/ingresos/descargar-gmail', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-                body: fd
-            });
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
-            const data = await resp.json();
-            pollJob(data.job_id);
-        } catch (e) {
-            document.getElementById('progreso-texto').textContent = 'Error: ' + e.message;
-            this.disabled = false;
+function abrirArbolIngresos() {
+    VetUI.abrirModal("modal-arbol-ingresos");
+    VetUI.renderizarArbol({
+        url: "/ingresos/arbol",
+        contenedorId: "modal-arbol-ingresos-contenido",
+        resumenId: "modal-arbol-ingresos-resumen",
+        renderHoja: (ruta, nodo, fmtTot) => {
+            const [anio, mes, suc] = ruta;
+            const a = document.createElement("a");
+            a.className = "nodo-hoja d-flex justify-content-between";
+            a.href = `/ingresos/zip?anio=${anio}&mes=${parseInt(mes, 10)}&sucursal=${encodeURIComponent(suc)}`;
+            a.innerHTML = `<span><i class="ti ti-file-zip me-1 text-primary"></i>${VetUI.escapeHtml(suc)}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
+            return a;
         }
     });
+}
 
-    function pollJob(jobId) {
-        const fill = document.getElementById('barra-fill');
-        const texto = document.getElementById('progreso-texto');
-        const logBox = document.getElementById('progreso-log');
-        const btn = document.getElementById('btn-descargar');
+function toggleModoGmail() {
+    const modo = document.getElementById("gmail-modo").value;
+    document.getElementById("grupo-ultimos").classList.toggle("d-none", modo !== "ultimos");
+    document.getElementById("grupo-desde").classList.toggle("d-none", modo !== "rango");
+    document.getElementById("grupo-hasta").classList.toggle("d-none", modo !== "rango");
+}
+
+document.getElementById("form-gmail")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-iniciar-gmail");
+    const wrap = document.getElementById("gmail-progreso-wrap");
+    const barra = document.getElementById("gmail-barra");
+    const logEl = document.getElementById("gmail-log");
+    wrap.classList.remove("d-none");
+
+    try {
+        const res = await VetUI.api("/ingresos/descargar-gmail", {
+            method: "POST",
+            body: new FormData(e.target)
+        }, btn);
+        if (!res || !res.job_id) return;
 
         const timer = setInterval(async () => {
             try {
-                const resp = await fetch('/ingresos/estado-descarga/' + jobId);
-                const job = await resp.json();
-                fill.style.width = (job.progreso || 0) + '%';
-                const msgs = job.mensajes || [];
-                if (msgs.length > 0) {
-                    texto.textContent = msgs[msgs.length - 1];
-                    logBox.textContent = msgs.join('\n');
-                    logBox.scrollTop = logBox.scrollHeight;
-                }
-                if (job.estado === 'ok' || job.estado === 'error') {
+                const st = await VetUI.api(`/ingresos/estado-descarga/${res.job_id}`);
+                barra.style.width = `${st.progreso || 0}%`;
+                logEl.textContent = (st.mensajes || []).join("\n");
+                logEl.scrollTop = logEl.scrollHeight;
+                if (["ok", "error", "cancelado"].includes(st.estado)) {
                     clearInterval(timer);
-                    btn.disabled = false;
-                    if (job.estado === 'ok' && job.resultado) {
-                        texto.textContent = job.resultado.resumen;
-
-                        // ===== NUEVO: botones de acción al terminar =====
-                        const noCat = job.resultado.no_catalogados || 0;
-                        const avisos = job.resultado.avisos || [];
-                        let extra = '';
-                        if (noCat > 0) {
-                            extra += `<a href="/ingresos/reclasificar" class="btn btn-warning btn-sm mt-2 me-2">🏷️ Reclasificar ${noCat} productos</a>`;
-                        }
-                        if (avisos.length > 0) {
-                            extra += `<a href="/ingresos/reclasificar" class="btn btn-info btn-sm mt-2">⚠️ Revisar ${avisos.length} avisos</a>`;
-                        }
-                        if (extra) {
-                            logBox.innerHTML += `<div class="mt-2">${extra}</div>`;
-                        }
-                        // ===== FIN NUEVO =====
-
-                        setTimeout(() => {
-                            window.location.href = '/ingresos?resumen=' + encodeURIComponent(job.resultado.resumen);
-                        }, noCat > 0 ? 8000 : 2000);   // más tiempo si hay que hacer clic
-                    } else {
-                        texto.textContent = 'Error: revisa el log';
-                    }
+                    VetUI.toast(st.resultado?.resumen || "Proceso finalizado", st.estado === "ok" ? "ok" : "error");
+                    if (st.estado === "ok") setTimeout(() => location.reload(), 1200);
                 }
-            } catch (e) { console.error(e); }
-        }, 2000);
-    }
-
-    // --- Guardar Configuración Gmail (AJAX) ---
-    document.getElementById('form-config-gmail')?.addEventListener('submit', async function(e) {
-        e.preventDefault();
-        const btn = this.querySelector('button[type="submit"]');
-        const originalText = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = 'Guardando...';
-
-        try {
-            const formData = new FormData(this);
-            const resp = await fetch(this.action, {
-                method: 'POST',
-                body: formData
-            });
-            
-            if (resp.ok) {
-                // 1. Cerrar modal de config
-                document.getElementById('modal-config-gmail').close();
-                
-                // 2. Volver a abrir modal de descarga (sin recargar)
-                document.getElementById('modal-descarga').showModal();
-                
-                // 3. Si el botón principal estaba deshabilitado, habilitarlo ahora
-                const btnDescargarPrincipal = document.querySelector('button[onclick="abrirModalDescarga()"]');
-                if (btnDescargarPrincipal) {
-                    btnDescargarPrincipal.disabled = false;
-                    btnDescargarPrincipal.removeAttribute('title');
-                }
-            } else {
-                alert('Error al guardar la configuración');
+            } catch (_) {
+                clearInterval(timer);
             }
-        } catch (err) {
-            alert('Error de red: ' + err.message);
-        } finally {
-            btn.disabled = false;
-            btn.textContent = originalText;
-        }
-    });
-
-    // --- Reset ---
-    function confirmarReset(event) {
-        if (!confirm('⚠️ RESET TOTAL DE INGRESOS\n\nSe van a borrar:\n• Todos los registros\n• Todos los archivos XML/PDF\n• Logs y temporales\n• Caché de correos\n\nNo se toca otros módulos.\n\n¿Continuar?')) {
-            event.preventDefault();
-            return false;
-        }
-        return confirm('ÚLTIMA CONFIRMACIÓN\n\n¿Estás SEGURO?\n\nEsta acción NO se puede deshacer.');
+        }, 1500);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
     }
+});
 
-    // --- Doble clic en fila: ver PDF / XML ---
-    document.querySelectorAll('tbody tr[data-id]').forEach(tr => {
-        tr.addEventListener('dblclick', (e) => {
-            // Evitar que el doble clic seleccione texto
-            const sel = window.getSelection();
-            if (sel) sel.removeAllRanges();
+document.getElementById("form-config-gmail")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await VetUI.api("/ingresos/config-gmail", {
+            method: "POST",
+            body: new FormData(e.target),
+        }, document.getElementById("btn-guardar-cfg-gmail"));
+        VetUI.toast("Configuración de Gmail guardada", "ok");
+        setTimeout(() => location.reload(), 800);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+});
 
-            const id = tr.dataset.id;
-            if (!id) return;
-            const url = (e.ctrlKey || e.metaKey)
-                ? `/ingresos/ver-xml/${id}`
-                : `/ingresos/ver-pdf/${id}`;
-            window.open(url, '_blank');
-        });
-    });
 </script>
 {% endblock %}
