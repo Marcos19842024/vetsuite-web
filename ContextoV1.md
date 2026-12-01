@@ -93,6 +93,7 @@ vetsuite_web/
 │   │   ├── clientes_libres.py           # Cargar, guardar, borrar clientes
 │   │   ├── convenios_cache.py           # Cargar clientes con convenios
 │   │   ├── convenios_generator.py       # Generador de mensages para clientes con convenios
+│   │   ├── cpc_service.py               # Puente entre el módulo Cuentas por Cobrar (SQLite) y Recordatorios
 │   │   ├── envio.py                     # Construcción de enlaces wa.me
 │   │   ├── historial.py                 # Control de envíos realizados y desmarcados
 │   │   ├── parser_excel.py              # Detección e importación de Citas, Vacunas y Libres

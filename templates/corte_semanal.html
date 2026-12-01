@@ -26,14 +26,18 @@
            class="btn btn-sm btn-outline-secondary" title="Semana siguiente">
             <i class="ti ti-chevron-right"></i>
         </a>
-        <span class="badge {{ 'bg-secondary' if meta.estado == 'cerrada' else 'bg-success' }}" id="badge-estado-corte">
+        <span class="badge {{ 'bg-secondary' if meta.estado == 'cerrada' else 'bg-success' }}" id="badge-estado-semana">
             {{ "Cerrada" if meta.estado == "cerrada" else "Abierta" }}
         </span>
     </div>
 
     <div class="vet-toolbar-grupo">
-        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success",
-            href="/corte_semanal/excel?anio=" ~ anio ~ "&semana=" ~ semana) }}
+        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success" ~ 
+            (" d-none" if meta.estado != "cerrada" else ""),
+            id="btn-excel-corte",
+            href="/corte_semanal/excel?anio=" ~ anio ~ "&semana=" ~ semana)
+        }}
+
         {{ ui.boton("Ver registros", "ti-folders", "btn-outline-secondary", onclick="abrirArbolCorte()") }}
 
         {% set items_mas = [
@@ -49,7 +53,7 @@
     {% for s in sucursales %}
     <li class="nav-item">
         <button type="button" class="nav-link py-1 px-3 small {{ 'active' if loop.first else '' }}"
-                data-suc="{{ s }}" onclick="seleccionarSucursal('{{ s }}', this)">
+                data-suc="{{ s }}" onclick="cambiarSucursalCorte('{{ s }}', this)">
             {{ s }}
         </button>
     </li>
@@ -58,6 +62,29 @@
 
 {# Matriz tipo Excel #}
 <div class="card">
+    <ul class="nav nav-tabs mb-2" id="tabs-corte-semanal">
+        <li class="nav-item">
+            <button type="button" class="nav-link py-1 px-3 small active" onclick="cambiarTabCorte('ingresos', this)">
+                <i class="ti ti-cash me-1"></i>Ingresos
+            </button>
+        </li>
+        <li class="nav-item">
+            <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabCorte('gastos', this)">
+                <i class="ti ti-receipt-2 me-1"></i>Gastos
+            </button>
+        </li>
+        <li class="nav-item">
+            <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabCorte('por_cobrar', this)">
+                <i class="ti ti-clock-dollar me-1"></i>Por Cobrar
+            </button>
+        </li>
+        <li class="nav-item">
+            <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabCorte('observaciones', this)">
+                <i class="ti ti-notes me-1"></i>Observaciones
+            </button>
+        </li>
+    </ul>
+
     <div class="corte-tabla-wrap">
         <table class="table table-bordered corte-excel">
             <thead>
@@ -67,10 +94,11 @@
                     {% for f in dias %}
                     <th class="text-end">{{ nombres_dias[loop.index0] }} {{ f[8:10] }}/{{ f[5:7] }}</th>
                     {% endfor %}
-                    <th class="text-end corte-total-semanal">Total Sem.</th>
+                    <th class="text-end corte-total-semanal text-end">Total Sem.</th>
                 </tr>
             </thead>
             <tbody id="tbody-corte"></tbody>
+            <tfoot id="tfoot-corte"></tfoot>
         </table>
     </div>
 </div>
@@ -78,17 +106,13 @@
 {# Modal de edición de celda #}
 {% call ui.modal("modal-celda", "Capturar monto", "sm") %}
     <form id="form-celda" class="row g-2">
-        <input type="hidden" id="celda-fecha">
-        <input type="hidden" id="celda-campo">
-        <input type="hidden" id="celda-subcampo">
         <div class="col-12">
-            <div class="small text-muted mb-1" id="celda-subtitulo"></div>
             <label class="form-label small fw-bold">Monto o suma (ej. 1200+350)</label>
-            <input type="text" id="celda-valor" class="form-control form-control-sm" autocomplete="off">
+            <input type="text" id="inp-celda-valor" class="form-control form-control-sm" autocomplete="off">
         </div>
-        <div class="col-12 d-none" id="celda-obs-wrap">
-            <label class="form-label small fw-bold">Detalle para observaciones (opcional)</label>
-            <input type="text" id="celda-obs" placeholder="Ej. Pago gas / Compra papelería" class="form-control form-control-sm">
+        <div class="col-12 d-none" id="wrap-celda-obs">
+            <label class="form-label small">Detalle para observaciones (opcional)</label>
+            <input type="text" id="inp-celda-obs" class="form-control form-control-sm">
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 mt-3">
             <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-celda">Guardar</button>
@@ -105,61 +129,205 @@ const ANIO = {{ anio }};
 const SEMANA = {{ semana }};
 const DIAS = {{ dias | tojson }};
 let sucActiva = "{{ sucursales[0] }}";
+let tabCorteActiva = "ingresos";
 let payload = null;
 
 const FILAS_CONFIG = [
-    { tipo: "seccion", titulo: "Ingresos" },
-    { tipo: "campo", key: "efectivo_depositado", label: "Efectivo Depositado" },
-    { tipo: "calc", key: "efectivo_cobrado", label: "Efectivo Cobrado (auto)" },
-    { tipo: "campo", key: "tarjeta_debito", label: "Tarjeta de Débito" },
-    { tipo: "campo", key: "tarjeta_credito", label: "Tarjeta de Crédito" },
-    { tipo: "campo", key: "transferencia", label: "Transferencia" },
-    { tipo: "total_bloque", bloque: "ingreso", label: "Total Ingresos" },
+    { tipo: "seccion", titulo: "Ingresos", tab: "ingresos" },
+    { tipo: "campo", key: "efectivo_depositado", label: "Efectivo Depositado", tab: "ingresos" },
+    { tipo: "calc", key: "efectivo_cobrado", label: "Efectivo Cobrado (auto)", tab: "ingresos" },
+    { tipo: "campo", key: "tarjeta_debito", label: "Tarjeta de Débito", tab: "ingresos" },
+    { tipo: "campo", key: "tarjeta_credito", label: "Tarjeta de Crédito", tab: "ingresos" },
+    { tipo: "campo", key: "transferencia", label: "Transferencia", tab: "ingresos" },
+    { tipo: "total_bloque", bloque: "ingreso", label: "Total Ingresos", tab: "ingresos" },
 
-    { tipo: "seccion", titulo: "Egresos" },
-    { tipo: "campo", key: "nomina_efectivo", label: "Nómina Efectivo", obs: true },
-    { tipo: "campo", key: "gasolina", label: "Gasolina", obs: true },
-    { tipo: "campo", key: "hemograma", label: "Hemograma", obs: true },
-    { tipo: "campo", key: "patologia", label: "Patología", obs: true },
-    { tipo: "campo", key: "varios", label: "Varios / Diversos", obs: true },
-    { tipo: "campo", key: "servicios", label: "Servicios", obs: true },
-    { tipo: "campo", key: "capacitacion", label: "Capacitación", obs: true },
-    { tipo: "total_bloque", bloque: "egreso", label: "Total Egresos" },
+    { tipo: "seccion", titulo: "Egresos", tab: "gastos" },
+    { tipo: "campo", key: "nomina_efectivo", label: "Nómina Efectivo", obs: true, tab: "gastos" },
+    { tipo: "campo", key: "gasolina", label: "Gasolina", obs: true, tab: "gastos" },
+    { tipo: "campo", key: "hemograma", label: "Hemograma", obs: true, tab: "gastos" },
+    { tipo: "campo", key: "patologia", label: "Patología", obs: true, tab: "gastos" },
+    { tipo: "campo", key: "varios", label: "Varios / Diversos", obs: true, tab: "gastos" },
+    { tipo: "campo", key: "servicios", label: "Servicios", obs: true, tab: "gastos" },
+    { tipo: "campo", key: "capacitacion", label: "Capacitación", obs: true, tab: "gastos" },
+    { tipo: "total_bloque", bloque: "egreso", label: "Total Egresos", tab: "gastos" },
 
-    { tipo: "seccion", titulo: "Por Cobrar" },
-    { tipo: "pc", key: "colaboradores", label: "Colaboradores", obs: true },
-    { tipo: "pc", key: "clientes_tienda", label: "Clientes Tienda" },
-    { tipo: "pc", key: "clientes_cirugia", label: "Clientes Cirugía" },
-    { tipo: "pc", key: "clientes_hospitalizacion", label: "Clientes Hospitalización" },
-    { tipo: "pc", key: "clientes_estetica", label: "Clientes Estética" },
-    { tipo: "pc", key: "clientes_farmacia", label: "Clientes Farmacia" },
-    { tipo: "pc", key: "clientes_consulta", label: "Clientes Consulta" },
-    { tipo: "pc", key: "clientes_laboratorio", label: "Clientes Laboratorio" },
-    { tipo: "pc", key: "clientes_rayos_x", label: "Clientes Rayos X" },
-    { tipo: "pc", key: "clientes_pension", label: "Clientes Pensión" },
-    { tipo: "pc", key: "tratamiento", label: "Tratamiento" },
-    { tipo: "pc", key: "transporte", label: "Transporte" },
-    { tipo: "total_bloque", bloque: "por_cobrar", label: "Total Por Cobrar" },
+    { tipo: "seccion", titulo: "Por Cobrar", tab: "por_cobrar" },
+    { tipo: "pc", key: "colaboradores", label: "Colaboradores", obs: true, tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_tienda", label: "Clientes Tienda", tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_cirugia", label: "Clientes Cirugía", tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_hospitalizacion", label: "Clientes Hospitalización", tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_estetica", label: "Clientes Estética", tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_farmacia", label: "Clientes Farmacia", tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_consulta", label: "Clientes Consulta", tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_laboratorio", label: "Clientes Laboratorio", tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_rayos_x", label: "Clientes Rayos X", tab: "por_cobrar" },
+    { tipo: "pc", key: "clientes_pension", label: "Clientes Pensión", tab: "por_cobrar" },
+    { tipo: "pc", key: "tratamiento", label: "Tratamiento", tab: "por_cobrar" },
+    { tipo: "pc", key: "transporte", label: "Transporte", tab: "por_cobrar" },
+    { tipo: "total_bloque", bloque: "por_cobrar", label: "Total Por Cobrar", tab: "por_cobrar" },
 
-    { tipo: "seccion", titulo: "Observaciones del Día" },
-    { tipo: "obs", label: "Notas / Detalle" },
+    { tipo: "seccion", titulo: "Observaciones del Día", tab: "observaciones" },
+    { tipo: "obs", label: "Notas / Detalle", tab: "observaciones" },
 ];
+
+function parseMonedaStr(txt) {
+    if (typeof txt === "number") return txt;
+    if (!txt) return 0;
+    return parseFloat(String(txt).replace(/[^0-9.-]/g, "")) || 0;
+}
+
+function cambiarTabCorte(tab, btn) {
+    tabCorteActiva = tab;
+    document.querySelectorAll("#tabs-corte-semanal .nav-link").forEach((el) => el.classList.remove("active"));
+    btn.classList.add("active");
+    actualizarEncabezadoYTabla();
+}
+
+function cambiarSucursalCorte(suc, btn) {
+    sucActiva = suc;
+    const ul = btn ? btn.closest("ul") : document.getElementById("tabs-sucursales");
+    ul?.querySelectorAll(".nav-link").forEach((el) => el.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    actualizarEncabezadoYTabla();
+}
+
+function cambiarSucursal(suc, btn) {
+    cambiarSucursalCorte(suc, btn);
+}
+
+async function cargarDatosCorte() {
+    try {
+        payload = await VetUI.api(`/corte_semanal/datos?anio=${ANIO}&semana=${SEMANA}`);
+        actualizarBadgesGlobales();
+        actualizarEstadoSemana();
+        actualizarEncabezadoYTabla();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+function actualizarBadgesGlobales() {
+    const g = payload && payload.totales && payload.totales.global;
+    if (!g) return;
+    const bIng = document.getElementById("badge-ing-global");
+    const bEgr = document.getElementById("badge-egr-global");
+    const bUtil = document.getElementById("badge-util-global");
+    if (bIng) bIng.textContent = `Ingresos: ${VetUI.fmtMonto(g.ingreso)}`;
+    if (bEgr) bEgr.textContent = `Egresos: ${VetUI.fmtMonto(g.egreso)}`;
+    if (bUtil) bUtil.textContent = `Utilidad: ${VetUI.fmtMonto(g.utilidad)}`;
+}
+
+function actualizarEstadoSemana() {
+    if (!payload || !payload.meta) return;
+    const cerrada = payload.meta.estado === "cerrada";
+    const badge = document.getElementById("badge-estado-semana");
+    if (badge) {
+        badge.textContent = cerrada ? "Cerrada" : "Abierta";
+        badge.className = `badge ${cerrada ? "bg-secondary" : "bg-success"}`;
+    }
+    document.getElementById("btn-excel-corte")?.classList.toggle("d-none", !cerrada);
+    document.getElementById("menu-cerrar-corte")?.classList.toggle("d-none", cerrada);
+    document.getElementById("menu-reabrir-corte")?.classList.toggle("d-none", !cerrada);
+}
+
+function actualizarEncabezadoYTabla() {
+    if (!payload || !payload.datos || !payload.datos[sucActiva]) return;
+    const datosSuc = payload.datos[sucActiva];
+    const cerrada = payload.meta && payload.meta.estado === "cerrada";
+    const tbody = document.getElementById("tbody-corte");
+    if (!tbody) return;
+
+    const filasVisibles = FILAS_CONFIG.filter((f) => f.tab === tabCorteActiva);
+    const clavesIngreso = ["efectivo_cobrado", "tarjeta_debito", "tarjeta_credito", "transferencia"];
+    const clavesEgreso = ["nomina_efectivo", "gasolina", "hemograma", "patologia", "varios", "servicios", "capacitacion"];
+    const clavesPc = ["colaboradores", "clientes_tienda", "clientes_cirugia", "clientes_hospitalizacion", "clientes_estetica", "clientes_farmacia", "clientes_consulta", "clientes_laboratorio", "clientes_rayos_x", "clientes_pension", "tratamiento", "transporte"];
+
+    const tfoot = document.getElementById("tfoot-corte");
+    if (tfoot) tfoot.innerHTML = "";
+
+    const filasNormales = filasVisibles.filter((f) => f.tipo !== "total_bloque");
+    const filaTotal = filasVisibles.find((f) => f.tipo === "total_bloque");
+
+    tbody.innerHTML = filasNormales.map((f) => {
+        if (f.tipo === "seccion") {
+            return `<tr class="table-light"><td colspan="9" class="fw-bold small text-uppercase text-muted py-1">${f.titulo}</td></tr>`;
+        }
+        if (f.tipo === "obs") {
+            const celdas = DIAS.map((dia) => {
+                const obs = VetUI.escapeHtml((datosSuc[dia] && datosSuc[dia].observaciones) || "");
+                return `<td class="corte-celda-td text-start small ${cerrada ? "bloqueada" : ""}" style="white-space:pre-line; min-height: 80px;"
+                    data-dia="${dia}" data-campo="observaciones" data-sub="" data-obs="0" data-label="Observaciones">${obs || '<span class="text-muted">—</span>'}</td>`;
+            }).join("");
+            return `<tr><td class="corte-concepto-col">${f.label}</td>${celdas}<td class="corte-total-semanal text-end"></td></tr>`;
+        }
+
+        let totalSem = 0;
+        const celdas = DIAS.map((dia) => {
+            const d = datosSuc[dia] || {};
+            const tots = d._totales || {};
+            const val = parseMonedaStr(tots[f.key]);
+            totalSem += val;
+
+            if (f.tipo === "calc") {
+                return `<td class="corte-celda-calc text-end">${VetUI.fmtMonto(val)}</td>`;
+            }
+
+            const raw = f.tipo === "pc" ? (d.por_cobrar || {})[f.key] : d[f.key];
+            const tipoCampo = f.tipo === "pc" ? "por_cobrar" : f.key;
+            const sub = f.tipo === "pc" ? f.key : "";
+            const obsCelda = (d.obs_celdas || {})[f.tipo === "pc" ? `por_cobrar:${f.key}` : f.key] || "";
+
+            const tieneOperacion = typeof raw === "string" && /[+\-*/()]/.test(raw);
+            const partesTooltip = [];
+            if (tieneOperacion) partesTooltip.push(`Operación: ${raw}`);
+            if (obsCelda) partesTooltip.push(`Nota: ${obsCelda}`);
+            const tooltipAttr = partesTooltip.length ? `title="${VetUI.escapeHtml(partesTooltip.join(" | "))}"` : "";
+            const indicadorDetalle = partesTooltip.length ? `<span class="text-primary me-1" style="font-size:0.65rem;">●</span>` : "";
+
+            return `<td class="corte-celda-td text-end ${cerrada ? "bloqueada" : ""}" ${tooltipAttr}
+                data-dia="${dia}" data-campo="${tipoCampo}" data-sub="${sub}" data-obs="${f.obs ? 1 : 0}" data-label="${VetUI.escapeHtml(f.label)}">${indicadorDetalle}${VetUI.fmtMonto(val)}</td>`;
+        }).join("");
+
+        return `<tr>
+            <td class="corte-concepto-col">${f.label}</td>
+            ${celdas}
+            <td class="corte-total-semanal text-end">${VetUI.fmtMonto(totalSem)}</td>
+        </tr>`;
+    }).join("");
+
+    if (tfoot && filaTotal) {
+        let totalSemBloque = 0;
+        const listaClaves = filaTotal.bloque === "ingreso" ? clavesIngreso : (filaTotal.bloque === "egreso" ? clavesEgreso : clavesPc);
+        const estiloTdBase = "position: sticky; bottom: 0; z-index: 15; background: #e2e8f0 !important; border-top: 2px solid #94a3b8; vertical-align: middle;";
+        const celdas = DIAS.map((dia) => {
+            const tots = (datosSuc[dia] && datosSuc[dia]._totales) || {};
+            const valDia = listaClaves.reduce((acc, k) => acc + parseMonedaStr(tots[k]), 0);
+            totalSemBloque += valDia;
+            return `<td class="corte-celda-calc text-end fw-bold" style="${estiloTdBase}">${VetUI.fmtMonto(valDia)}</td>`;
+        }).join("");
+        tfoot.innerHTML = `<tr>
+            <td class="fw-bold text-start" style="${estiloTdBase} left: 0; z-index: 25 !important;">${filaTotal.label}</td>
+            ${celdas}
+            <td class="corte-total-semanal text-end fw-bold" style="${estiloTdBase}">${VetUI.fmtMonto(totalSemBloque)}</td>
+        </tr>`;
+    }
+}
 
 const tbodyCorteEl = document.getElementById("tbody-corte");
 
-tbodyCorteEl.addEventListener("click", (e) => {
+tbodyCorteEl?.addEventListener("click", (e) => {
     const td = e.target.closest("td.corte-celda-td");
     if (!td) return;
     tbodyCorteEl.querySelectorAll("td.bg-primary-lt").forEach((c) => c.classList.remove("bg-primary-lt"));
     td.classList.add("bg-primary-lt");
 });
 
-tbodyCorteEl.addEventListener("dblclick", (e) => {
+tbodyCorteEl?.addEventListener("dblclick", (e) => {
     const td = e.target.closest("td.corte-celda-td");
     if (!td || td.classList.contains("bloqueada")) return;
 
     const { dia, campo, sub, obs, label } = td.dataset;
-    const d = payload.datos[sucActiva][dia];
+    const d = payload.datos[sucActiva][dia] || {};
     let raw = "";
     if (campo === "observaciones") {
         raw = (d.obs_celdas || {}).__manual__ || "";
@@ -171,143 +339,67 @@ tbodyCorteEl.addEventListener("dblclick", (e) => {
     abrirEditorCelda(dia, campo, sub, raw, obs === "1", label);
 });
 
-async function cargarDatosCorte() {
-    payload = await VetUI.api(`/corte_semanal/datos?anio=${ANIO}&semana=${SEMANA}`);
-    actualizarEncabezadoYTabla();
-}
+let celdaEditando = null;
 
-function seleccionarSucursal(suc, btn) {
-    sucActiva = suc;
-    document.querySelectorAll("#tabs-sucursal .nav-link").forEach((el) => el.classList.remove("active"));
-    btn.classList.add("active");
-    actualizarEncabezadoYTabla();
-}
+function abrirEditorCelda(dia, campo, sub, valorActual, admiteObs, label) {
+    celdaEditando = { dia, campo, sub };
+    document.getElementById("modal-celda-titulo").textContent = `${label} (${dia})`;
+    const inpValor = document.getElementById("inp-celda-valor");
+    const wrapObs = document.getElementById("wrap-celda-obs");
+    const inpObs = document.getElementById("inp-celda-obs");
 
-function actualizarEncabezadoYTabla() {
-    if (!payload) return;
-    const cerrada = payload.meta.estado === "cerrada";
-    const g = payload.totales.global;
-
-    document.getElementById("badge-ing-global").textContent = `Ingresos: ${VetUI.fmtMonto(g.ingreso)}`;
-    document.getElementById("badge-egr-global").textContent = `Egresos: ${VetUI.fmtMonto(g.egreso)}`;
-    document.getElementById("badge-util-global").textContent = `Utilidad: ${VetUI.fmtMonto(g.utilidad)}`;
-
-    const badgeEst = document.getElementById("badge-estado-corte");
-    badgeEst.textContent = cerrada ? "Cerrada" : "Abierta";
-    badgeEst.className = `badge ${cerrada ? "bg-secondary" : "bg-success"}`;
-
-    document.getElementById("menu-cerrar-corte").classList.toggle("d-none", cerrada);
-    document.getElementById("menu-reabrir-corte").classList.toggle("d-none", !cerrada);
-
-    const datosSuc = payload.datos[sucActiva];
-    const totSuc = payload.totales.por_sucursal[sucActiva];
-    const tbody = document.getElementById("tbody-corte");
-
-    tbody.innerHTML = FILAS_CONFIG.map((f) => {
-        if (f.tipo === "seccion") {
-            return `<tr class="fila-seccion"><td colspan="${DIAS.length + 2}">${f.titulo}</td></tr>`;
-        }
-
-        if (f.tipo === "total_bloque") {
-            const celdas = DIAS.map((dia) => {
-                const d = datosSuc[dia];
-                let suma = 0;
-                const parse = (s) => parseFloat(String(s || "0").replace(/[$,]/g, "")) || 0;
-                if (f.bloque === "ingreso") {
-                    const tot = d._totales;
-                    suma = parse(tot.efectivo_cobrado) + parse(tot.tarjeta_debito) + parse(tot.tarjeta_credito) + parse(tot.transferencia);
-                } else if (f.bloque === "egreso") {
-                    const egrKeys = ["nomina_efectivo","gasolina","hemograma","patologia","varios","servicios","capacitacion"];
-                    suma = egrKeys.reduce((acc, k) => acc + parse(d._totales[k]), 0);
-                } else {
-                    suma = Object.keys(d.por_cobrar || {}).reduce((acc, k) => acc + parse(d._totales[k]), 0);
-                }
-                return `<td class="monto">${VetUI.fmtMonto(suma)}</td>`;
-            }).join("");
-            return `<tr class="fila-total"><td class="corte-concepto-col">${f.label}</td>${celdas}<td class="monto corte-total-semanal">${VetUI.fmtMonto(totSuc[f.bloque])}</td></tr>`;
-        }
-
-        if (f.tipo === "calc") {
-            const celdas = DIAS.map((dia) => `<td class="monto text-muted">${datosSuc[dia]._totales[f.key]}</td>`).join("");
-            return `<tr><td class="corte-concepto-col text-muted">${f.label}</td>${celdas}<td class="monto corte-total-semanal">${VetUI.fmtMonto(totSuc.conceptos[f.key])}</td></tr>`;
-        }
-
-        if (f.tipo === "obs") {
-            const celdas = DIAS.map((dia) => {
-                const obs = VetUI.escapeHtml(datosSuc[dia].observaciones || "");
-                return `<td class="corte-celda-td text-start small ${cerrada ? "bloqueada" : ""}" style="white-space:pre-line"
-                    data-dia="${dia}" data-campo="observaciones" data-sub="" data-obs="0" data-label="Observaciones">${obs || '<span class="text-muted">—</span>'}</td>`;
-            }).join("");
-            return `<tr><td class="corte-concepto-col">${f.label}</td>${celdas}<td class="corte-total-semanal"></td></tr>`;
-        }
-
-        const celdas = DIAS.map((dia) => {
-            const d = datosSuc[dia];
-            const raw = f.tipo === "pc" ? (d.por_cobrar[f.key] || "") : (d[f.key] || "");
-            const fmt = d._totales[f.key] || "$0.00";
-            const tieneExpr = String(raw).includes("+") || String(raw).includes("-");
-            const textoCelda = raw ? (tieneExpr ? `${fmt} <small class="text-muted">(${VetUI.escapeHtml(raw)})</small>` : fmt) : '<span class="text-muted">—</span>';
-            const tipoCampo = f.tipo === "pc" ? "por_cobrar" : f.key;
-            const sub = f.tipo === "pc" ? f.key : "";
-            return `<td class="corte-celda-td ${cerrada ? "bloqueada" : ""}"
-                data-dia="${dia}" data-campo="${tipoCampo}" data-sub="${sub}" data-obs="${f.obs ? 1 : 0}" data-label="${VetUI.escapeHtml(f.label)}">${textoCelda}</td>`;
-        }).join("");
-
-        return `<tr><td class="corte-concepto-col">${f.label}</td>${celdas}<td class="monto corte-total-semanal">${VetUI.fmtMonto(totSuc.conceptos[f.key])}</td></tr>`;
-    }).join("");
-}
-
-function seleccionarCeldaCorte(td) {
-    document.querySelectorAll("td.corte-celda-td.bg-primary-lt").forEach((c) => c.classList.remove("bg-primary-lt"));
-    td.classList.add("bg-primary-lt");
-}
-
-function abrirEditorCelda(fecha, campo, subcampo, valorActual, permiteObs, etiqueta = "Observaciones") {
-    document.getElementById("celda-fecha").value = fecha;
-    document.getElementById("celda-campo").value = campo;
-    document.getElementById("celda-subcampo").value = subcampo;
-    document.getElementById("celda-subtitulo").textContent = `${sucActiva} · ${fecha} · ${etiqueta}`;
-    document.getElementById("celda-valor").value = valorActual || "";
-
-    const obsWrap = document.getElementById("celda-obs-wrap");
-    const obsInput = document.getElementById("celda-obs");
-    obsWrap.classList.toggle("d-none", !permiteObs);
-    if (permiteObs) {
-        const key = subcampo ? `${campo}:${subcampo}` : campo;
-        obsInput.value = ((payload.datos[sucActiva][fecha].obs_celdas || {})[key]) || "";
+    inpValor.value = valorActual || "";
+    if (admiteObs) {
+        wrapObs.classList.remove("d-none");
+        const claveObs = campo === "por_cobrar" ? `por_cobrar:${sub}` : campo;
+        inpObs.value = (payload.datos[sucActiva][dia].obs_celdas || {})[claveObs] || "";
     } else {
-        obsInput.value = "";
+        wrapObs.classList.add("d-none");
+        inpObs.value = "";
     }
 
     VetUI.abrirModal("modal-celda");
-    setTimeout(() => document.getElementById("celda-valor").focus(), 50);
+    setTimeout(() => { inpValor.focus(); inpValor.select(); }, 30);
 }
 
-document.getElementById("form-celda").addEventListener("submit", async (e) => {
+document.getElementById("form-celda")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const body = {
-        fecha: document.getElementById("celda-fecha").value,
-        sucursal: sucActiva,
-        campo: document.getElementById("celda-campo").value,
-        subcampo: document.getElementById("celda-subcampo").value || null,
-        valor: document.getElementById("celda-valor").value,
-        obs: document.getElementById("celda-obs").value,
-    };
+    if (!celdaEditando) return;
+    const btn = document.getElementById("btn-guardar-celda");
     try {
-        payload = await VetUI.api("/corte_semanal/actualizar", {
+        await VetUI.api("/corte_semanal/actualizar", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-        }, document.getElementById("btn-guardar-celda"));
+            body: JSON.stringify({
+                anio: ANIO,
+                semana: SEMANA,
+                sucursal: sucActiva,
+                fecha: celdaEditando.dia,
+                campo: celdaEditando.campo,
+                subcampo: celdaEditando.sub,
+                valor: document.getElementById("inp-celda-valor").value,
+                obs: document.getElementById("inp-celda-obs").value,
+            }),
+
+        }, btn);
         VetUI.cerrarModal("modal-celda");
-        actualizarEncabezadoYTabla();
-        VetUI.toast("Guardado", "ok", 1600);
-    } catch (err) { VetUI.toast(err.message, "error"); }
+        await cargarDatosCorte();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
 });
+
+function cambiarSemanaCorte(delta) {
+    let nuevaSem = SEMANA + delta;
+    let nuevoAnio = ANIO;
+    if (nuevaSem < 1) { nuevoAnio--; nuevaSem = 52; }
+    if (nuevaSem > 52) { nuevoAnio++; nuevaSem = 1; }
+    window.location.href = `/corte_semanal?anio=${nuevoAnio}&semana=${nuevaSem}`;
+}
 
 async function cerrarSemanaCorte() {
     VetUI.cerrarMenusMas();
-    if (!confirm("¿Cerrar semana y generar el Excel oficial?")) return;
+    if (!confirm("¿Cerrar esta semana? Se bloqueará la edición y se generará el Excel oficial.")) return;
     try {
         await VetUI.api("/corte_semanal/cerrar", {
             method: "POST",
@@ -315,13 +407,12 @@ async function cerrarSemanaCorte() {
             body: JSON.stringify({ anio: ANIO, semana: SEMANA }),
         });
         VetUI.toast("Semana cerrada correctamente", "ok");
-        cargarDatosCorte();
+        await cargarDatosCorte();
     } catch (err) { VetUI.toast(err.message, "error"); }
 }
 
 async function reabrirSemanaCorte() {
     VetUI.cerrarMenusMas();
-    if (!confirm("¿Reabrir semana para edición?")) return;
     try {
         await VetUI.api("/corte_semanal/reabrir", {
             method: "POST",
@@ -329,7 +420,7 @@ async function reabrirSemanaCorte() {
             body: JSON.stringify({ anio: ANIO, semana: SEMANA }),
         });
         VetUI.toast("Semana reabierta", "ok");
-        cargarDatosCorte();
+        await cargarDatosCorte();
     } catch (err) { VetUI.toast(err.message, "error"); }
 }
 
@@ -339,14 +430,15 @@ function abrirArbolCorte() {
         url: "/corte_semanal/arbol",
         contenedorId: "modal-arbol-corte-contenido",
         resumenId: "modal-arbol-corte-resumen",
-        formatoTotal: (t) => `${t.n} reg. · Ing: <strong>${VetUI.fmtMonto(t.ingreso)}</strong> · Egr: ${VetUI.fmtMonto(t.egreso)}`,
+        formatoTotal: (t) => `Ing: <strong>${VetUI.fmtMonto(t.ingreso)}</strong> · Egr: <strong>${VetUI.fmtMonto(t.egreso)}</strong> · Util: <strong>${VetUI.fmtMonto(t.utilidad)}</strong>`,
         renderHoja: (ruta, nodo, fmtTot) => {
-            if (ruta.length === 2) {
-                const [anio, sem] = ruta;
+            if (ruta.length === 3) {
+                const [anio, semStr, suc] = ruta;
+                const semNum = parseInt(semStr.replace(/\D/g, ""), 10);
                 const a = document.createElement("a");
                 a.className = "nodo-hoja d-flex justify-content-between";
-                a.href = `/corte_semanal?anio=${anio}&semana=${parseInt(sem, 10)}`;
-                a.innerHTML = `<span><i class="ti ti-calendar-week me-1 text-primary"></i>Semana ${sem}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
+                a.href = `/corte_semanal?anio=${anio}&semana=${semNum}`;
+                a.innerHTML = `<span>${VetUI.escapeHtml(suc)}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
                 return a;
             }
             return null;

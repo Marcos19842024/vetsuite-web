@@ -8,6 +8,7 @@
     {"texto": "Citas: " ~ stats.citas_enviados ~ "/" ~ stats.citas_total, "clase": "bg-primary"},
     {"texto": "Vacunas: " ~ stats.vacunas_enviados ~ "/" ~ stats.vacunas_total, "clase": "bg-success"},
     {"texto": "Convenios: " ~ stats.convenios_enviados ~ "/" ~ stats.convenios_total, "clase": "bg-warning"},
+    {"texto": "CxC: " ~ stats.cpc_enviados ~ "/" ~ stats.cpc_total, "clase": "bg-danger"},
     {"texto": "Libres: " ~ stats.libres_enviados ~ "/" ~ stats.libres_total, "clase": "bg-secondary"},
 ] %}
 
@@ -59,13 +60,22 @@
             <option value="{{ plantilla_activa.id or 0 }}">{{ plantilla_activa.nombre or "Sin plantilla" }}</option>
         </select>
     </div>
+    <div class="vet-filtro-item d-none" id="wrap-plantilla-cpc">
+        <label>Plantilla CxC</label>
+        <select id="select-plantilla-cpc" class="form-select form-select-sm" style="width: 220px;" onchange="cambiarPlantillaCpc(this.value)">
+            {% for p in cpc_plantillas.lista %}
+            <option value="{{ p.clave }}" {% if p.clave == cpc_plantillas.activa %}selected{% endif %}>{{ p.nombre }}</option>
+            {% endfor %}
+        </select>
+    </div>
 </div>
 
 <ul class="nav nav-tabs mb-2" id="tabs-rec">
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small active" onclick="cambiarTabRec('citas', this)">Citas ({{ stats.citas_total }})</button></li>
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRec('vacunas', this)">Vacunas ({{ stats.vacunas_total }})</button></li>
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRec('convenios', this)">Convenios ({{ stats.convenios_total }})</button></li>
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRec('libres', this)">Libres ({{ stats.libres_total }})</button></li>
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small active" data-tab="citas" onclick="cambiarTabRec('citas', this)">Citas ({{ stats.citas_total }})</button></li>
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="vacunas" onclick="cambiarTabRec('vacunas', this)">Vacunas ({{ stats.vacunas_total }})</button></li>
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="convenios" onclick="cambiarTabRec('convenios', this)">Convenios ({{ stats.convenios_total }})</button></li>
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="cpc" onclick="cambiarTabRec('cpc', this)">Cuentas por Cobrar ({{ stats.cpc_total }})</button></li>
+    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="libres" onclick="cambiarTabRec('libres', this)">Libres ({{ stats.libres_total }})</button></li>
 </ul>
 
 <div class="card tabla-full" id="panel-citas">
@@ -131,9 +141,21 @@
 <div class="card tabla-full d-none" id="panel-convenios">
     <div class="vet-tabla-wrap">
         <table class="table table-hover vet-tabla">
-            <thead><tr><th>Cliente</th><th>Teléfono</th><th>Folio / Mascota</th><th class="text-end">Saldo</th><th>Mensaje</th><th>Estado</th><th class="text-end">Marcar</th></tr></thead>
+            <thead>
+                <tr>
+                    <th>Cliente</th>
+                    <th>Teléfono</th>
+                    <th>Folio / Mascota</th>
+                    <th>Atraso / Vencimiento</th>
+                    <th class="text-end">Saldo</th>
+                    <th>Mensaje</th>
+                    <th>Estado</th>
+                    <th class="text-end">Marcar</th>
+                </tr>
+            </thead>
             <tbody>
                 {% for c in convenios %}
+                {% set p_atrasados = c.pagos_atrasados | default(0) %}
                 <tr class="fila-rec {{ 'opacity-50' if c.enviado else '' }}" style="cursor:pointer;"
                     data-tipo="convenios" data-idx="{{ c.idx }}" data-enviado="{{ 'enviado' if c.enviado else 'pendiente' }}"
                     data-busqueda="{{ c.propietario }} {{ c.telefono }} {{ c.folio }} {{ c.mascota }}"
@@ -141,16 +163,79 @@
                     <td class="fw-semibold">{{ c.propietario }}</td>
                     <td class="text-nowrap">{{ c.telefono }}</td>
                     <td>{{ c.folio }} · {{ c.mascota }}</td>
+                    <td class="text-nowrap">
+                        {% if c.tipo == 'vencido' %}
+                            {% if c.dias > 0 %}
+                            <span class="badge bg-danger">{{ c.dias }} {{ 'día' if c.dias == 1 else 'días' }} vencido</span>
+                            {% endif %}
+                            {% if p_atrasados > 0 %}
+                            <span class="badge bg-danger-lt text-danger">{{ p_atrasados }} {{ 'pago atrasado' if p_atrasados == 1 else 'pagos atrasados' }}</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="badge bg-warning">
+                                {% if c.dias == 0 %}Vence hoy{% elif c.dias == 1 %}Vence mañana{% else %}Vence en {{ c.dias }} d{% endif %}
+                            </span>
+                        {% endif %}
+                    </td>
                     <td class="monto text-danger fw-semibold">{{ c.pendiente | moneda }}</td>
                     <td class="small text-muted" style="max-width: 340px; white-space: pre-line;">{{ c.mensaje }}</td>
                     <td><span class="badge {{ 'bg-success' if c.enviado else 'bg-warning' }}">{{ 'Enviado' if c.enviado else 'Pendiente' }}</span></td>
                     <td class="text-end text-nowrap" onclick="event.stopPropagation()">
-                        <button class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoConvRec({{ c.idx }}, {{ 'false' if c.enviado else 'true' }})">{{ 'Desmarcar' if c.enviado else 'Marcar' }}</button>
-                        <button class="btn btn-sm btn-outline-danger" title="Descartar" onclick="descartarConvRec({{ c.idx }})"><i class="ti ti-x"></i></button>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoConvRec({{ c.idx }}, {{ 'false' if c.enviado else 'true' }})">
+                            {{ 'Desmarcar' if c.enviado else 'Marcar' }}
+                        </button>
+                        {% if not c.enviado %}
+                        <button class="btn btn-sm btn-outline-danger" title="Ocultar por 7 días" onclick="descartarConvRec({{ c.idx }})">
+                            <i class="ti ti-x"></i>
+                        </button>
+                        {% endif %}
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="7" class="text-center text-muted py-4">Sin alertas de convenios pendientes.</td></tr>
+                <tr><td colspan="8" class="text-center text-muted py-4">Sin alertas de convenios pendientes.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card tabla-full d-none" id="panel-cpc">
+    <div class="vet-tabla-wrap">
+        <table class="table table-hover vet-tabla">
+            <thead>
+                <tr>
+                    <th>Cliente</th>
+                    <th>Teléfono</th>
+                    <th>Mascotas</th>
+                    <th>Antigüedad</th>
+                    <th class="text-end">Saldo</th>
+                    <th>Mensaje</th>
+                    <th>Estado</th>
+                    <th class="text-end">Marcar</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in cpc %}
+                {% set badge_sem = 'bg-danger' if c.semaforo == 'rojo' else ('bg-warning' if c.semaforo == 'amarillo' else 'bg-success') %}
+                <tr class="fila-rec {{ 'opacity-50' if c.enviado else '' }}" style="cursor:pointer;"
+                    data-tipo="cpc" data-idx="{{ c.id }}" data-enviado="{{ 'enviado' if c.enviado else 'pendiente' }}"
+                    data-busqueda="{{ c.nombre }} {{ c.telefono }} {{ c.mascotas_txt }}"
+                    onclick="seleccionarFilaRec(this)">
+                    <td class="fw-semibold">{{ c.nombre }}</td>
+                    <td class="text-nowrap">{{ c.telefono }}</td>
+                    <td>{{ c.mascotas_txt }}</td>
+                    <td class="text-nowrap"><span class="badge {{ badge_sem }}">{{ c.dias_antiguedad }} d</span></td>
+                    <td class="monto text-danger fw-semibold">{{ c.saldo | moneda }}</td>
+                    <td class="small text-muted" style="max-width: 340px; white-space: pre-line;">{{ c.mensaje_completo }}</td>
+                    <td><span class="badge {{ 'bg-success' if c.enviado else 'bg-warning' }}">{{ 'Enviado' if c.enviado else 'Pendiente' }}</span></td>
+                    <td class="text-end text-nowrap" onclick="event.stopPropagation()">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoCpcRec({{ c.id }}, {{ 'false' if c.enviado else 'true' }})">
+                            {{ 'Desmarcar' if c.enviado else 'Marcar' }}
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center text-muted py-4">Sin cuentas por cobrar pendientes con teléfono registrado.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -233,29 +318,18 @@ function seleccionarFilaRec(tr) {
 
 function cambiarTabRec(tab, btn) {
     tabActualRec = tab;
+    sessionStorage.setItem("rec_tab_activa", tab);
     filaSeleccionadaRec = null;
     document.querySelectorAll("tr.fila-rec.table-primary").forEach((r) => r.classList.remove("table-primary"));
     document.querySelectorAll("#tabs-rec .nav-link").forEach((el) => el.classList.remove("active"));
-    btn.classList.add("active");
-    ["citas", "vacunas", "convenios", "libres"].forEach((t) => {
+    if (btn) btn.classList.add("active");
+    ["citas", "vacunas", "convenios", "cpc", "libres"].forEach((t) => {
         document.getElementById(`panel-${t}`).classList.toggle("d-none", t !== tab);
     });
     document.getElementById("wrap-plantilla-libres").classList.toggle("d-none", tab !== "libres");
+    document.getElementById("wrap-plantilla-cpc").classList.toggle("d-none", tab !== "cpc");
     if (tab === "libres") cargarSelectPlantillasLibres();
     filtrarRec();
-}
-
-function filtrarRec() {
-    const q = document.getElementById("buscador-rec").value.trim().toLowerCase();
-    const est = document.getElementById("filtro-enviado-rec").value;
-    const panel = document.getElementById(`panel-${tabActualRec}`);
-    if (!panel) return;
-
-    panel.querySelectorAll("tr.fila-rec").forEach((tr) => {
-        const matchQ = !q || (tr.dataset.busqueda || "").toLowerCase().includes(q);
-        const matchEst = !est || tr.dataset.enviado === est;
-        tr.style.display = matchQ && matchEst ? "" : "none";
-    });
 }
 
 async function enviarSeleccionadoRec(btn) {
@@ -274,22 +348,72 @@ async function enviarSeleccionadoRec(btn) {
     const idx = objetivo.dataset.idx;
 
     try {
-        let urlApi = "";
+        let urlGet = "";
+        let urlMarcar = "";
+
         if (tipo === "convenios") {
-            urlApi = `/recordatorios/convenios/enviar/${idx}`;
+            urlGet = `/recordatorios/convenios/whatsapp/${idx}`;
+            urlMarcar = `/recordatorios/convenios/marcar/${idx}`;
+        } else if (tipo === "cpc") {
+            const plCpc = document.getElementById("select-plantilla-cpc")?.value || "";
+            const qs = plCpc ? `?plantilla=${encodeURIComponent(plCpc)}` : "";
+            urlGet = `/recordatorios/cpc/whatsapp/${idx}${qs}`;
+            urlMarcar = `/recordatorios/cpc/marcar/${idx}${qs}`;
         } else {
             const plId = document.getElementById("select-plantilla-libre")?.value || "";
             const qs = tipo === "libres" && plId ? `?plantilla_id=${plId}` : "";
-            urlApi = `/recordatorios/enviar/${tipo}/${idx}${qs}`;
+            urlGet = `/recordatorios/whatsapp/${tipo}/${idx}${qs}`;
+            urlMarcar = `/recordatorios/marcar/${tipo}/${idx}${qs}`;
         }
-        const res = await VetUI.api(urlApi, { method: "POST" }, btn);
+
+        const res = await VetUI.api(urlGet, {}, btn);
         if (!res) return;
+
         window.open(res.url, "_blank");
+        await VetUI.api(urlMarcar, { method: "POST" });
+
         VetUI.toast("WhatsApp abierto", "ok", 1800);
         setTimeout(() => location.reload(), 900);
     } catch (err) {
         VetUI.toast(err.message, "error");
     }
+}
+
+async function toggleEnviadoCpcRec(cid, enviado) {
+    const ruta = enviado ? "marcar" : "desmarcar";
+    const plCpc = document.getElementById("select-plantilla-cpc")?.value || "";
+    const qs = enviado && plCpc ? `?plantilla=${encodeURIComponent(plCpc)}` : "";
+    await VetUI.api(`/recordatorios/cpc/${ruta}/${cid}${qs}`, { method: "POST" });
+    location.reload();
+}
+
+function cambiarPlantillaCpc(clave) {
+    sessionStorage.setItem("rec_tab_activa", "cpc");
+    const url = new URL(window.location.href);
+    url.searchParams.set("cpc_plantilla", clave);
+    window.location.href = url.toString();
+}
+
+// Al final del <script>, en lugar de solo filtrarRec():
+const tabGuardadaRec = sessionStorage.getItem("rec_tab_activa");
+if (tabGuardadaRec && document.getElementById(`panel-${tabGuardadaRec}`)) {
+    const btnTab = document.querySelector(`#tabs-rec .nav-link[data-tab="${tabGuardadaRec}"]`);
+    cambiarTabRec(tabGuardadaRec, btnTab);
+} else {
+    filtrarRec();
+}
+
+function filtrarRec() {
+    const q = document.getElementById("buscador-rec").value.trim().toLowerCase();
+    const est = document.getElementById("filtro-enviado-rec").value;
+    const panel = document.getElementById(`panel-${tabActualRec}`);
+    if (!panel) return;
+
+    panel.querySelectorAll("tr.fila-rec").forEach((tr) => {
+        const matchQ = !q || (tr.dataset.busqueda || "").toLowerCase().includes(q);
+        const matchEst = !est || tr.dataset.enviado === est;
+        tr.style.display = matchQ && matchEst ? "" : "none";
+    });
 }
 
 async function toggleEnviadoRec(tipo, idx, enviado) {

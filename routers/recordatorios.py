@@ -36,9 +36,8 @@ from core.recordatorios.procesar_excel import (
 )
 from core.recordatorios.parser_clientes_libres import parsear_excel_clientes
 from core.recordatorios.convenios_generator import generar as generar_convenios
-from core.recordatorios import historial, envio, convenios_cache
+from core.recordatorios import historial, envio, convenios_cache, clientes_libres, cpc_service
 from core.recordatorios import plantillas as plantillas_mod
-from core.recordatorios import clientes_libres
 
 router = APIRouter(prefix="/recordatorios", tags=["recordatorios"])
 
@@ -245,6 +244,10 @@ async def index(request: Request):
             "wa_url": envio.construir_url_whatsapp(tel) if tel else "",
         })
 
+    # --- Cuentas por Cobrar (CPC) ---
+    cpc_plantilla = (request.query_params.get("cpc_plantilla") or "").strip()
+    cpc_rich, cpc_plantillas_meta = cpc_service.listar_pendientes(cpc_plantilla)
+
     stats = {
         "citas_total":        len(citas_rich),
         "citas_enviados":     sum(1 for c in citas_rich if c["enviado"]),
@@ -252,6 +255,8 @@ async def index(request: Request):
         "vacunas_enviados":   sum(1 for c in vacunas_rich if c["enviado"]),
         "convenios_total":    len(convenios_rich),
         "convenios_enviados": sum(1 for c in convenios_rich if c["enviado"]),
+        "cpc_total":          len(cpc_rich),
+        "cpc_enviados":       sum(1 for c in cpc_rich if c["enviado"]),
         "libres_total":       len(libres_rich),
         "libres_enviados":    sum(1 for c in libres_rich if c["enviado"]),
     }
@@ -262,6 +267,8 @@ async def index(request: Request):
         "vacunas": vacunas_rich,
         "convenios": convenios_rich,
         "libres": libres_rich,
+        "cpc": cpc_rich,
+        "cpc_plantillas": cpc_plantillas_meta,
         "stats": stats,
         "plantilla_activa": {
             "id": plantilla_activa["id"] if plantilla_activa else None,
@@ -269,7 +276,7 @@ async def index(request: Request):
         },
         "sucursales": sucursales.get("sucursales", {}),
         "sucursal_activa_id": activa.get("id", ""),
-        "sucursal_activa_nombre": activa.get("nombre", ""),
+        "sucursal_activa_nombre": activa.get("nombre", "")
     })
 
 
@@ -537,6 +544,22 @@ async def exportar_excel(plantilla_id: int = 0):
             nombre_plantilla,
         ])
 
+    # ---------- Hoja Cuentas por Cobrar ----------
+    ws5 = wb.create_sheet("Cuentas por Cobrar")
+    ws5.append(["Cliente", "Teléfono", "Mascotas", "Albaranes", "Antigüedad (días)", "Semáforo", "Saldo", "Enviado"])
+    cpc_items, _ = cpc_service.listar_pendientes()
+    for it in cpc_items:
+        ws5.append([
+            it.get("nombre", ""),
+            it.get("telefono", ""),
+            it.get("mascotas_txt", ""),
+            int(it.get("n_albaranes", 0) or 0),
+            int(it.get("dias_antiguedad", 0) or 0),
+            it.get("semaforo", ""),
+            float(it.get("saldo", 0) or 0),
+            "Sí" if it.get("enviado") else "No",
+        ])
+
     # ---------- Descarga ----------
     buf = io.BytesIO()
     wb.save(buf)
@@ -620,6 +643,13 @@ async def convenios_whatsapp(idx: int):
 
 @router.post("/convenios/descartar/{idx}")
 async def convenios_descartar(idx: int):
+    data = convenios_cache.cargar()
+    items = data.get("items", [])
+    if not (0 <= idx < len(items)):
+        raise HTTPException(404, "Mensaje no encontrado")
+    it = items[idx]
+    if historial.ya_fue_enviado(it.get("telefono", ""), "convenios", it.get("mensaje", "")):
+        raise HTTPException(409, "No se puede eliminar un recordatorio que ya fue enviado.")
     if not convenios_cache.marcar_descartado(idx):
         raise HTTPException(404, "Mensaje no encontrado")
     return JSONResponse({"ok": True})
@@ -670,4 +700,42 @@ async def plantillas_editar(pid: int, request: Request):
 async def plantillas_borrar(pid: int):
     if not plantillas_mod.borrar(pid):
         raise HTTPException(404, "Plantilla no encontrada")
+    return JSONResponse({"ok": True})
+
+
+# ============================================================
+# Cuentas por Cobrar (lectura en vivo desde SQLite + bitácora)
+# ============================================================
+
+@router.get("/cpc/whatsapp/{cid}")
+async def cpc_whatsapp_endpoint(cid: int, plantilla: str = ""):
+    it = cpc_service.obtener_cliente_cpc(cid, plantilla)
+    if not it:
+        raise HTTPException(404, "Cliente CPC no encontrado o sin saldo pendiente")
+    if not it.get("wa_url"):
+        raise HTTPException(400, "No se pudo generar el mensaje de WhatsApp")
+    return JSONResponse({
+        "ok": True,
+        "url": it["wa_url"],
+        "mensaje": it["mensaje_completo"],
+        "nombre": it["nombre"],
+    })
+
+
+@router.post("/cpc/marcar/{cid}")
+async def cpc_marcar(cid: int, plantilla: str = ""):
+    it = cpc_service.obtener_cliente_cpc(cid, plantilla)
+    if not it:
+        raise HTTPException(404, "Cliente CPC no encontrado")
+    historial.marcar_enviado(it["telefono"], "cpc", it["mensaje_completo"], it["nombre"])
+    cpc_service.registrar_envio_bitacora(cid, it.get("plantilla_usada", plantilla))
+    return JSONResponse({"ok": True})
+
+
+@router.post("/cpc/desmarcar/{cid}")
+async def cpc_desmarcar(cid: int):
+    it = cpc_service.obtener_cliente_cpc(cid)
+    if not it:
+        raise HTTPException(404, "Cliente CPC no encontrado")
+    historial.desmarcar_enviado(it["telefono"], "cpc")
     return JSONResponse({"ok": True})
