@@ -2,6 +2,7 @@
 """Cálculo editable de costos operativos y tarifas sugeridas para Transporte y Estética."""
 from __future__ import annotations
 from copy import deepcopy
+from datetime import datetime, timezone
 from shared.json_store import guardar_json, leer_json
 from shared.rutas import COSTOS_CONFIG
 
@@ -39,6 +40,15 @@ DEFAULT_CONFIG = {
         "tarifa_hora_extra_chofer": 90.0,
         "comision_fuera_horario_chofer": 50.0,
         "horas_extra_simulador": 1.0,
+        "zonas": [
+            {"zona_id": "ZONA_1", "nombre": "Zona 1", "km_ida_vuelta": 6.0, "fuera_horario": False, "precio_manual": None},
+            {"zona_id": "ZONA_2", "nombre": "Zona 2", "km_ida_vuelta": 8.0, "fuera_horario": False, "precio_manual": None},
+            {"zona_id": "ZONA_3", "nombre": "Zona 3", "km_ida_vuelta": 10.0, "fuera_horario": False, "precio_manual": None},
+            {"zona_id": "ZONA_4", "nombre": "Zona 4", "km_ida_vuelta": 12.0, "fuera_horario": False, "precio_manual": None},
+            {"zona_id": "ZONA_5", "nombre": "Zona 5", "km_ida_vuelta": 14.0, "fuera_horario": False, "precio_manual": None},
+            {"zona_id": "ESPECIAL_1", "nombre": "Especial 1", "km_ida_vuelta": 16.0, "fuera_horario": False, "precio_manual": None},
+            {"zona_id": "ESPECIAL_2", "nombre": "Especial 2", "km_ida_vuelta": 25.0, "fuera_horario": True, "precio_manual": None},
+        ],
     },
     "estetica": {
         # Personal y jornada
@@ -215,4 +225,86 @@ def calcular_estetica(e: dict) -> dict:
         "costo_minuto_mo": round(costo_minuto_mo, 2),
         "desgaste_navajas_servicio": round(desgaste_navajas, 2),
         "tallas": filas_tallas,
+    }
+
+
+def generar_payload_supabase(cfg: dict) -> dict:
+    t = cfg["transporte"]
+    e = cfg["estetica"]
+    res_t = calcular_transporte(t)
+    precio_km = res_t["precio_sugerido_km"]
+    minima = _pos(t.get("tarifa_minima_sugerida"), 0.0)
+    iva_t = (1.0 + _pos(t.get("iva_pct"), 16.0) / 100.0) if t.get("incluir_iva") else 1.0
+    extra_bruto = _pos(t.get("tarifa_hora_extra_chofer")) + _pos(t.get("comision_fuera_horario_chofer"))
+    extra_fh = extra_bruto * (1.0 + _pos(t.get("margen_utilidad_pct")) / 100.0) * iva_t
+
+    zonas_rows = []
+    for z in t.get("zonas", DEFAULT_CONFIG["transporte"]["zonas"]):
+        km = _pos(z.get("km_ida_vuelta"), 8.0)
+        calc = max(minima, km * precio_km) + (extra_fh if z.get("fuera_horario") else 0.0)
+        pm = z.get("precio_manual")
+        precio_int = int(round(float(pm))) if pm not in (None, "", 0, "0") else int(round(calc))
+        zonas_rows.append({
+            "zona_id": z["zona_id"],
+            "precio": precio_int,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        })
+
+    # Matriz Estética (5 tallas x 5 tipos de pelo)
+    horas_mes = max(1.0, _pos(e.get("horas_laborales_mes"), 192.0))
+    sal_est_mes = _pos(e.get("salario_estilista_mensual")) * (1.0 + _pos(e.get("carga_social_pct")) / 100.0)
+    costo_min_mo = sal_est_mes / (horas_mes * 60.0)
+    ml_galon = max(1.0, _pos(e.get("ml_por_galon"), 3785.0))
+    costo_ml_sh = _pos(e.get("costo_galon_shampoo")) / ml_galon
+    costo_ml_ac = _pos(e.get("costo_galon_acondicionador")) / ml_galon
+    navaja_serv = _pos(e.get("costo_juego_navajas_tijeras")) / max(1.0, _pos(e.get("servicios_vida_navajas"), 250.0))
+    fijos_serv = (
+        _pos(e.get("costo_perfume_accesorios_servicio"))
+        + navaja_serv
+        + _pos(e.get("costo_energia_agua_gas_servicio"))
+        + _pos(e.get("indirectos_fijos_servicio"))
+    )
+    margen = _pos(e.get("margen_utilidad_pct")) / 100.0
+    com_pct = _pos(e.get("comision_estilista_pct")) / 100.0
+    fh_pct = _pos(e.get("recargo_fuera_horario_pct")) / 100.0
+    extra_nudos = _pos(e.get("extra_nudos_pct")) / 100.0
+    extra_corte = _pos(e.get("extra_corte_especifico_monto"))
+    iva_e = (1.0 + _pos(e.get("iva_pct"), 16.0) / 100.0) if e.get("incluir_iva") else 1.0
+    denom = max(0.1, 1.0 - com_pct * (1.0 + margen))
+
+    estetica_rows = []
+    for talla in e.get("tallas", []):
+        for pelo in e.get("tipos_pelo", []):
+            mins = _pos(talla["minutos"]) * _pos(pelo["factor_tiempo"], 1.0)
+            sh = _pos(talla["ml_shampoo"]) * _pos(pelo["factor_insumos"], 1.0)
+            ac = _pos(talla.get("ml_acond", 20)) * _pos(pelo["factor_insumos"], 1.0)
+
+            costo_sin_com = (mins * costo_min_mo) + (sh * costo_ml_sh) + (ac * costo_ml_ac) + fijos_serv
+            precio_sin_iva = (costo_sin_com * (1.0 + margen)) / denom
+            costo_total = costo_sin_com + (precio_sin_iva * com_pct)
+
+            p_base = precio_sin_iva * iva_e
+            estetica_rows.append({
+                "id": f"{talla['clave']}_{pelo['clave']}",
+                "talla_clave": talla["clave"],
+                "talla_nombre": talla["nombre"],
+                "pelo_clave": pelo["clave"],
+                "pelo_nombre": pelo["nombre"],
+                "minutos": int(round(mins)),
+                "costo_real": round(costo_total, 2),
+                "precio_bano": int(round(p_base)),
+                "precio_corte": int(round(p_base + extra_corte * iva_e)),
+                "precio_nudos": int(round(p_base * (1.0 + extra_nudos))),
+                "precio_fuera_horario": int(round(p_base * (1.0 + fh_pct))),
+            })
+
+    razas_rows = [
+        {"nombre": r["nombre"], "talla_clave": r["talla"], "pelo_clave": r["pelo"]}
+        for r in e.get("razas", [])
+    ]
+
+    return {
+        "zonas_precios": zonas_rows,
+        "estetica_precios": estetica_rows,
+        "estetica_razas": razas_rows,
     }

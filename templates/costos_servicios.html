@@ -14,7 +14,9 @@
 <div class="vet-toolbar">
     <div class="vet-toolbar-grupo">
         {{ ui.boton("Guardar cambios", "ti-device-floppy", "btn-outline-primary", id="btn-guardar-costos", onclick="guardarCostosServicios(this)") }}
+        {{ ui.boton("Sincronizar Supabase", "ti-cloud-upload", "btn-outline-success", id="btn-sync-sb", onclick="sincronizarSupabaseCostos(this)") }}
     </div>
+
     <div class="vet-toolbar-grupo">
         {% set items_mas = [
             {"texto": "Exportar tarifario a Excel", "icono": "ti-file-spreadsheet", "href": "/costos_servicios/excel"},
@@ -199,9 +201,40 @@
                     <div class="col-12 small text-muted" id="sim-desglose-fh"></div>
                 </div>
             </div>
+
+            <div class="card tabla-full mt-2">
+                <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                    <span class="fw-bold small">Tarifas por Zona (Supabase: zonas_precios)</span>
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-sm vet-tabla align-middle">
+                        <thead>
+                            <tr>
+                                <th>Zona</th>
+                                <th style="width: 75px;">Km I/V</th>
+                                <th class="text-center" style="width: 60px;">F.Hor.</th>
+                                <th class="text-end">Calculado</th>
+                                <th style="width: 90px;">Precio final</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-zonas-sb">
+                            {% for z in cfg.transporte.zonas %}
+                            <tr data-zona="{{ z.zona_id }}">
+                                <td class="fw-semibold small">{{ z.zona_id }}</td>
+                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm inp-zona-km" value="{{ z.km_ida_vuelta }}"></td>
+                                <td class="text-center"><input type="checkbox" class="form-check-input inp-zona-fh" {% if z.fuera_horario %}checked{% endif %}></td>
+                                <td class="monto small text-muted col-zona-calc">$0</td>
+                                <td><input type="text" inputmode="decimal" placeholder="Auto" class="form-control form-control-sm text-end fw-bold inp-zona-manual" value="{{ z.precio_manual or '' }}"></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </div>
 </div>
+
 <div id="panel-costos-estetica" class="d-none">
     <div class="row g-3">
         <div class="col-lg-5">
@@ -598,6 +631,23 @@ const TOOLTIPS_COSTOS = {
     if (simHr) simHr.title = "Horas extra del chofer aplicables cuando el servicio es fuera de horario.";
     const simPeso = document.getElementById("sim-est-peso");
     if (simPeso) simPeso.title = "Escribe el peso en kg para seleccionar automáticamente el tamaño correspondiente.";
+        document.querySelectorAll(".inp-zona-km").forEach((el) => {
+        el.title = "Kilómetros promedio (ida y vuelta) asignados a esta zona para calcular su tarifa automática.";
+    });
+    document.querySelectorAll(".inp-zona-fh").forEach((el) => {
+        el.title = "Marca esta casilla si esta zona incluye por defecto tiempo extra y comisión fuera de horario (ej. Especial 2).";
+    });
+    document.querySelectorAll(".inp-zona-manual").forEach((el) => {
+        el.title = "Opcional: escribe un precio entero fijo para sobrescribir el cálculo automático en Supabase (déjalo vacío para usar el calculado).";
+    });
+    const simFh = document.getElementById("sim-fuera-horario");
+    if (simFh) simFh.title = "Activa para sumar horas extra y comisión fuera de horario del chofer a la cotización del viaje.";
+    const simEstFh = document.getElementById("sim-est-fh");
+    if (simEstFh) simEstFh.title = "Aplica el porcentaje de recargo por servicio urgente o fuera de horario.";
+    const simEstCorte = document.getElementById("sim-est-corte");
+    if (simEstCorte) simEstCorte.title = "Suma el cargo adicional por corte estético o arreglo específico de raza.";
+    const simEstNudos = document.getElementById("sim-est-nudos");
+    if (simEstNudos) simEstNudos.title = "Aplica el porcentaje extra por desenredado de pelo anudado o doble capa densa.";
 })();
 
 (function poblarSelectPelos() {
@@ -699,6 +749,21 @@ function leerPayloadCostos() {
     });
     transporte.incluir_iva = document.getElementById("chk-iva-transporte").checked;
 
+    const zonas = [];
+    document.querySelectorAll("#tbody-zonas-sb tr").forEach((tr) => {
+        const manRaw = tr.querySelector(".inp-zona-manual").value.trim();
+        zonas.push({
+            zona_id: tr.dataset.zona,
+            nombre: tr.dataset.zona,
+            km_ida_vuelta: numVal(tr.querySelector(".inp-zona-km").value, 8),
+            fuera_horario: tr.querySelector(".inp-zona-fh").checked,
+            precio_manual: manRaw !== "" ? Math.round(numVal(manRaw, 0)) : null,
+        });
+    });
+    if (zonas.length) {
+        transporte.zonas = zonas;
+    }
+
     const estetica = { ...CFG_COSTOS.estetica };
     document.querySelectorAll("[data-e]").forEach((inp) => {
         estetica[inp.dataset.e] = numVal(inp.value, 0);
@@ -734,6 +799,7 @@ function leerPayloadCostos() {
 
     return { transporte, estetica };
 }
+
 function recalcularTodoCostos() {
     const { transporte: t, estetica: e } = leerPayloadCostos();
 
@@ -781,6 +847,17 @@ function recalcularTodoCostos() {
     document.getElementById("sim-desglose-fh").textContent = esFh
         ? `Incluye ${VetUI.fmtMonto(baseViaje)} base + ${VetUI.fmtMonto(extraFh)} por tiempo extra y comisión fuera de horario.`
         : "Tarifa en horario regular.";
+
+    document.querySelectorAll("#tbody-zonas-sb tr").forEach((tr) => {
+        const kmZ = numVal(tr.querySelector(".inp-zona-km").value, 0);
+        const fhZ = tr.querySelector(".inp-zona-fh").checked;
+        let pZ = Math.max(t.tarifa_minima_sugerida || 0, kmZ * precioKm);
+        if (fhZ) {
+            const cBruto = (t.tarifa_hora_extra_chofer || 0) + (t.comision_fuera_horario_chofer || 0);
+            pZ += cBruto * (1 + t.margen_utilidad_pct / 100) * ivaT;
+        }
+        tr.querySelector(".col-zona-calc").textContent = `$${Math.round(pZ)}`;
+    });
 
     const horasMes = Math.max(1, e.horas_laborales_mes);
     const salEstMes = e.salario_estilista_mensual * (1 + e.carga_social_pct / 100);
@@ -850,8 +927,9 @@ document.addEventListener("input", (e) => {
         recalcularTodoCostos();
     }
 });
+
 document.addEventListener("change", (e) => {
-    if (e.target.matches("#chk-iva-transporte, #chk-iva-estetica")) {
+    if (e.target.matches("#chk-iva-transporte, #chk-iva-estetica, .inp-zona-fh")) {
         recalcularTodoCostos();
     }
 });
@@ -875,6 +953,28 @@ async function restaurarCostosServicios() {
     if (!confirm("¿Restaurar todos los parámetros y razas a los valores sugeridos?")) return;
     await VetUI.api("/costos_servicios/restaurar", { method: "POST" });
     location.reload();
+}
+
+async function sincronizarSupabaseCostos(btn) {
+    const payload = leerPayloadCostos();
+    try {
+        await VetUI.api("/costos_servicios/guardar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        });
+        const res = await VetUI.api("/costos_servicios/sincronizar-supabase", {
+            method: "POST",
+        }, btn);
+        if (!res) return;
+        if (res.estetica_sincronizada) {
+            VetUI.toast("Transporte y Estética sincronizados en Supabase", "ok", 3500);
+        } else {
+            VetUI.toast(res.aviso_estetica || "Zonas actualizadas en Supabase", "warn", 5000);
+        }
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
 }
 
 recalcularTodoCostos();

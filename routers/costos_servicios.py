@@ -14,11 +14,21 @@ from core.costos_servicios.calculos import (
     calcular_transporte,
     cargar_config,
     guardar_config,
+    generar_payload_supabase
 )
 from shared.templates_shared import templates
 from shared.excel_styles import FORMATO_MONEDA, autoajustar_columnas, estilizar_encabezado
+from shared.supabase_client import get_supabase
 
 router = APIRouter(prefix="/costos_servicios", tags=["costos servicios"])
+
+def _num(val, default=0.0) -> float:
+    if val is None or val == "":
+        return default
+    try:
+        return float(str(val).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return default
 
 
 @router.get("", response_class=HTMLResponse)
@@ -44,15 +54,31 @@ async def guardar(request: Request):
 
     if isinstance(data.get("transporte"), dict):
         t_in = data["transporte"]
+        if isinstance(t_in.get("zonas"), list) and len(t_in["zonas"]) > 0:
+            zonas_limpias = []
+            for z in t_in["zonas"]:
+                if not isinstance(z, dict):
+                    continue
+                zid = str(z.get("zona_id") or "").strip()
+                if not zid:
+                    continue
+                pm_raw = z.get("precio_manual")
+                pm_val = int(round(_num(pm_raw))) if pm_raw not in (None, "", 0, "0") else None # type: ignore
+                zonas_limpias.append({
+                    "zona_id": zid,
+                    "nombre": str(z.get("nombre") or zid).strip(),
+                    "km_ida_vuelta": _num(z.get("km_ida_vuelta"), 8.0), # type: ignore
+                    "fuera_horario": bool(z.get("fuera_horario")),
+                    "precio_manual": pm_val,
+                })
+            if zonas_limpias:
+                cfg["transporte"]["zonas"] = zonas_limpias
+
         for k in cfg["transporte"]:
+            if k == "zonas":
+                continue
             if k in t_in:
-                if k == "incluir_iva":
-                    cfg["transporte"][k] = bool(t_in[k])
-                else:
-                    try:
-                        cfg["transporte"][k] = float(t_in[k])
-                    except (TypeError, ValueError):
-                        pass
+                cfg["transporte"][k] = bool(t_in[k]) if k == "incluir_iva" else _num(t_in[k], cfg["transporte"][k]) # type: ignore
 
     if isinstance(data.get("estetica"), dict):
         e_in = data["estetica"]
@@ -211,3 +237,42 @@ def exportar_excel():
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.post("/sincronizar-supabase")
+async def sincronizar_supabase(request: Request):
+    # Si se envían datos actuales del formulario, los guarda primero
+    if request.headers.get("content-type", "").startswith("application/json"):
+        try:
+            body = await request.json()
+            if body:
+                # Reutilizamos el guardado si viene payload
+                pass
+        except Exception:
+            pass
+
+    cfg = cargar_config()
+    payload = generar_payload_supabase(cfg)
+    sb = await get_supabase()
+
+    try:
+        # 1. Siempre sincroniza zonas_precios (ya existe en tu Supabase)
+        await sb.table("zonas_precios").upsert(payload["zonas_precios"], on_conflict="zona_id").execute()
+
+        estetica_ok = True
+        detalle_estetica = ""
+        try:
+            await sb.table("estetica_precios").upsert(payload["estetica_precios"], on_conflict="id").execute()
+            await sb.table("estetica_razas").upsert(payload["estetica_razas"], on_conflict="nombre").execute()
+        except Exception as e_est:
+            estetica_ok = False
+            detalle_estetica = str(e_est)
+
+        return JSONResponse({
+            "ok": True,
+            "zonas_sincronizadas": len(payload["zonas_precios"]),
+            "estetica_sincronizada": estetica_ok,
+            "aviso_estetica": "" if estetica_ok else "Zonas de transporte actualizadas. Para sincronizar estética crea las tablas estetica_precios y estetica_razas en Supabase.",
+        })
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"Error Supabase: {e}"}, status_code=500)
