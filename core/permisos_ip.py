@@ -12,6 +12,7 @@ MODULOS_DISPONIBLES = [
     "recordatorios",
     "convenios",
     "cuentas_por_cobrar",
+    "costos_servicios"
 ]
 
 NOMBRES_MODULOS = {
@@ -22,12 +23,14 @@ NOMBRES_MODULOS = {
     "recordatorios": "Recordatorios",
     "convenios": "Convenios",
     "cuentas_por_cobrar": "Cuentas por Cobrar",
+    "costos_servicios": "Costos de Servicios"
 }
 
 _ALIASES_LEGACY = {
     "corte semanal": "corte_semanal",
     "servicios externos": "servicios_externos",
     "cuentas por cobrar": "cuentas_por_cobrar",
+    "costos de servicios": "costos_servicios"
 }
 
 _DEFAULT = {

@@ -45,6 +45,9 @@ CONVENIOS_CONFIG = JSON_DIR / "convenios_config.json"
 CONVENIOS_ALERTAS_VISTAS = JSON_DIR / "convenios_alertas_vistas.json"
 CPC_CONFIG = JSON_DIR / "cuentas_por_cobrar_config.json"
 
+# Costos de servicios
+COSTOS_CONFIG = JSON_DIR / "costos_servicios_config.json"
+
 
 def asegurar_directorios() -> None:
     """Crea las carpetas base necesarias al arrancar la aplicación."""

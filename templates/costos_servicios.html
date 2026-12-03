@@ -1,0 +1,882 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Costos Operativos — VetSuite Web{% endblock %}
+
+{% block content %}
+{% set badges = [
+    {"texto": "Tarifa Transporte: " ~ (res_t.precio_sugerido_km | moneda) ~ "/km", "clase": "bg-primary", "id": "badge-tarifa-km"},
+    {"texto": "Costo real: " ~ (res_t.costo_real_km | moneda) ~ "/km", "clase": "bg-secondary", "id": "badge-costo-km"},
+] %}
+
+{{ ui.header("Costos de Transporte y Estética", "Edita los costos variables de operación para recalcular tarifas sugeridas en tiempo real", badges) }}
+
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Guardar cambios", "ti-device-floppy", "btn-outline-primary", id="btn-guardar-costos", onclick="guardarCostosServicios(this)") }}
+    </div>
+    <div class="vet-toolbar-grupo">
+        {% set items_mas = [
+            {"texto": "Exportar tarifario a Excel", "icono": "ti-file-spreadsheet", "href": "/costos_servicios/excel"},
+            {"texto": "Guía de cálculo y ayuda", "icono": "ti-help", "onclick": "VetUI.cerrarMenusMas(); VetUI.abrirModal('modal-ayuda-costos')"},
+            {"texto": "Restaurar valores sugeridos", "icono": "ti-refresh", "onclick": "restaurarCostosServicios()"},
+        ] %}
+        {{ ui.menu_mas(items_mas) }}
+    </div>
+</div>
+
+<ul class="nav nav-tabs mb-3" id="tabs-costos">
+    <li class="nav-item">
+        <button type="button" class="nav-link py-1 px-3 small active" onclick="cambiarTabCostos('transporte', this)">
+            <i class="ti ti-car me-1"></i>Transporte ($/km)
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabCostos('estetica', this)">
+            <i class="ti ti-scissors me-1"></i>Estética (Raza, Pelo, Talla y Peso)
+        </button>
+    </li>
+</ul>
+<div id="panel-costos-transporte">
+    <div class="row g-3">
+        <div class="col-lg-7">
+            <div class="card card-body p-3 mb-2">
+                <div class="fw-bold small mb-2 text-primary">1. Unidad, Depreciación y Operación Mensual</div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label small">Costo de la unidad ($)</label>
+                        <input type="text" inputmode="decimal" data-t="valor_unidad" value="{{ cfg.transporte.valor_unidad }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Valor de rescate ($)</label>
+                        <input type="text" inputmode="decimal" data-t="valor_rescate" value="{{ cfg.transporte.valor_rescate }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Vida útil (años)</label>
+                        <input type="text" inputmode="decimal" data-t="vida_util_anios" value="{{ cfg.transporte.vida_util_anios }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Km recorridos al mes</label>
+                        <input type="text" inputmode="decimal" data-t="km_mensuales" value="{{ cfg.transporte.km_mensuales }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Días laborales / mes</label>
+                        <input type="text" inputmode="decimal" data-t="dias_laborales_mes" value="{{ cfg.transporte.dias_laborales_mes }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Km promedio por viaje</label>
+                        <input type="text" inputmode="decimal" data-t="km_promedio_viaje" value="{{ cfg.transporte.km_promedio_viaje }}" class="form-control form-control-sm inp-t">
+                    </div>
+                </div>
+            </div>
+
+            <div class="card card-body p-3 mb-2">
+                <div class="fw-bold small mb-2 text-primary">2. Chofer, Impuestos y Gastos Fijos</div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label small">Salario chofer mensual ($)</label>
+                        <input type="text" inputmode="decimal" data-t="salario_chofer_mensual" value="{{ cfg.transporte.salario_chofer_mensual }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Carga social (%)</label>
+                        <input type="text" inputmode="decimal" data-t="carga_social_pct" value="{{ cfg.transporte.carga_social_pct }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Otros fijos / mes ($)</label>
+                        <input type="text" inputmode="decimal" data-t="otros_fijos_mensuales" value="{{ cfg.transporte.otros_fijos_mensuales }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small">Seguro vehicular anual ($)</label>
+                        <input type="text" inputmode="decimal" data-t="seguro_anual" value="{{ cfg.transporte.seguro_anual }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small">Impuestos / Tenencia anual ($)</label>
+                        <input type="text" inputmode="decimal" data-t="impuestos_tenencia_anual" value="{{ cfg.transporte.impuestos_tenencia_anual }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small">Hora extra chofer ($ / hora)</label>
+                        <input type="text" inputmode="decimal" data-t="tarifa_hora_extra_chofer" value="{{ cfg.transporte.tarifa_hora_extra_chofer }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small">Comisión chofer fuera horario ($)</label>
+                        <input type="text" inputmode="decimal" data-t="comision_fuera_horario_chofer" value="{{ cfg.transporte.comision_fuera_horario_chofer }}" class="form-control form-control-sm inp-t">
+                    </div>
+                </div>
+            </div>
+
+            <div class="card card-body p-3">
+                <div class="fw-bold small mb-2 text-primary">3. Gasolina, Aceite y Mantenimiento Variable</div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label small">Gasolina ($ / litro)</label>
+                        <input type="text" inputmode="decimal" data-t="precio_gasolina_litro" value="{{ cfg.transporte.precio_gasolina_litro }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Rendimiento (km / litro)</label>
+                        <input type="text" inputmode="decimal" data-t="rendimiento_km_litro" value="{{ cfg.transporte.rendimiento_km_litro }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Desinfección por viaje ($)</label>
+                        <input type="text" inputmode="decimal" data-t="desinfeccion_por_viaje" value="{{ cfg.transporte.desinfeccion_por_viaje }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Cambio de aceite ($)</label>
+                        <input type="text" inputmode="decimal" data-t="costo_cambio_aceite" value="{{ cfg.transporte.costo_cambio_aceite }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Cada cuántos km (aceite)</label>
+                        <input type="text" inputmode="decimal" data-t="km_cambio_aceite" value="{{ cfg.transporte.km_cambio_aceite }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Mantenimiento anual ($)</label>
+                        <input type="text" inputmode="decimal" data-t="mantenimiento_anual" value="{{ cfg.transporte.mantenimiento_anual }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small">Juego de llantas ($)</label>
+                        <input type="text" inputmode="decimal" data-t="costo_juego_llantas" value="{{ cfg.transporte.costo_juego_llantas }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small">Vida útil llantas (km)</label>
+                        <input type="text" inputmode="decimal" data-t="vida_llantas_km" value="{{ cfg.transporte.vida_llantas_km }}" class="form-control form-control-sm inp-t">
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="card card-body p-3 mb-2 border-primary">
+                <div class="fw-bold small mb-2">Margen y Resultado por Kilómetro</div>
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small">Margen de utilidad (%)</label>
+                        <input type="text" inputmode="decimal" data-t="margen_utilidad_pct" value="{{ cfg.transporte.margen_utilidad_pct }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Tarifa mínima sugerida ($)</label>
+                        <input type="text" inputmode="decimal" data-t="tarifa_minima_sugerida" value="{{ cfg.transporte.tarifa_minima_sugerida }}" class="form-control form-control-sm inp-t">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-check form-check-inline mb-0 small">
+                            <input type="checkbox" id="chk-iva-transporte" class="form-check-input inp-t" {% if cfg.transporte.incluir_iva %}checked{% endif %}>
+                            <span class="form-check-label">Sumar IVA ({{ cfg.transporte.iva_pct }}%) a la tarifa final</span>
+                        </label>
+                    </div>
+                </div>
+
+                <table class="table table-sm small mb-0">
+                    <tbody>
+                        <tr><td class="text-muted">Depreciación mensual</td><td class="text-end fw-semibold" id="out-t-dep">{{ res_t.depreciacion_mensual | moneda }}</td></tr>
+                        <tr><td class="text-muted">Chofer (con carga social) / mes</td><td class="text-end fw-semibold" id="out-t-sal">{{ res_t.salario_real_mensual | moneda }}</td></tr>
+                        <tr><td class="text-muted">Total fijos / km</td><td class="text-end fw-semibold" id="out-t-fijo-km">{{ res_t.fijo_por_km | moneda }}</td></tr>
+                        <tr><td class="text-muted">Gasolina / km</td><td class="text-end" id="out-t-gas-km">{{ res_t.gasolina_por_km | moneda }}</td></tr>
+                        <tr><td class="text-muted">Aceite + Llantas + Mant. / km</td><td class="text-end" id="out-t-var-km">{{ res_t.variable_por_km | moneda }}</td></tr>
+                        <tr class="table-light"><td class="fw-bold">Costo operativo real / km</td><td class="text-end fw-bold" id="out-t-costo-km">{{ res_t.costo_real_km | moneda }}</td></tr>
+                        <tr class="table-primary"><td class="fw-bold">Precio sugerido al cliente / km</td><td class="text-end fw-bold text-primary fs-6" id="out-t-precio-km">{{ res_t.precio_sugerido_km | moneda }}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="card card-body p-3">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold small">Simulador rápido de viaje</span>
+                    <label class="form-check form-check-inline mb-0 small text-warning-emphasis fw-semibold">
+                        <input type="checkbox" id="sim-fuera-horario" class="form-check-input" onchange="recalcularTodoCostos()">
+                        <span class="form-check-label">Fuera de horario</span>
+                    </label>
+                </div>
+                <div class="row g-2 align-items-end">
+                    <div class="col-4">
+                        <label class="form-label small">Distancia (km)</label>
+                        <input type="text" inputmode="decimal" id="sim-km-viaje" value="10" class="form-control form-control-sm" oninput="recalcularTodoCostos()">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">Horas extra</label>
+                        <input type="text" inputmode="decimal" id="sim-horas-extra" value="1" class="form-control form-control-sm" oninput="recalcularTodoCostos()">
+                    </div>
+                    <div class="col-4 text-end">
+                        <div class="small text-muted">Tarifa sugerida</div>
+                        <div class="fs-4 fw-bold text-success" id="sim-total-viaje">$0.00</div>
+                    </div>
+                    <div class="col-12 small text-muted" id="sim-desglose-fh"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<div id="panel-costos-estetica" class="d-none">
+    <div class="row g-3">
+        <div class="col-lg-5">
+            <div class="card card-body p-3 mb-2 border-primary">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold small text-primary">Cotizador Rápido por Mascota</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="VetUI.abrirModal('modal-nueva-raza')">
+                        <i class="ti ti-plus me-1"></i>Añadir raza
+                    </button>
+                </div>
+                <div class="row g-2">
+                    <div class="col-12">
+                        <label class="form-label small">Raza (autocompleta tamaño y tipo de pelo)</label>
+                        <select id="sim-est-raza" class="form-select form-select-sm" onchange="aplicarRazaEstetica(this.value)">
+                            <option value="">— Seleccionar raza (opcional) —</option>
+                            {% for r in cfg.estetica.razas %}
+                            <option value="{{ loop.index0 }}">{{ r.nombre }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small">Tamaño</label>
+                        <select id="sim-est-talla" class="form-select form-select-sm" onchange="recalcularTodoCostos()">
+                            {% for t in cfg.estetica.tallas %}
+                            <option value="{{ t.clave }}" {% if t.clave == 'mediano' %}selected{% endif %}>{{ t.nombre }} ({{ t.peso_rango }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">Tipo de pelo</label>
+                        <select id="sim-est-pelo" class="form-select form-select-sm" onchange="recalcularTodoCostos()">
+                            {% for p in cfg.estetica.tipos_pelo %}
+                            <option value="{{ p.clave }}" {% if p.clave == 'corto' %}selected{% endif %}>{{ p.nombre }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">Peso (kg)</label>
+                        <input type="text" inputmode="decimal" id="sim-est-peso" placeholder="14" class="form-control form-control-sm" oninput="ajustarTallaPorPeso(this.value)">
+                    </div>
+                    <div class="col-12 d-flex flex-wrap gap-3 pt-1">
+                        <label class="form-check form-check-inline mb-0 small">
+                            <input type="checkbox" id="sim-est-corte" class="form-check-input" onchange="recalcularTodoCostos()">
+                            <span class="form-check-label">+ Corte de raza</span>
+                        </label>
+                        <label class="form-check form-check-inline mb-0 small">
+                            <input type="checkbox" id="sim-est-nudos" class="form-check-input" onchange="recalcularTodoCostos()">
+                            <span class="form-check-label">+ Nudos</span>
+                        </label>
+                        <label class="form-check form-check-inline mb-0 small text-warning-emphasis">
+                            <input type="checkbox" id="sim-est-fh" class="form-check-input" onchange="recalcularTodoCostos()">
+                            <span class="form-check-label">Fuera de horario</span>
+                        </label>
+                    </div>
+                    <div class="col-12 border-top pt-2 mt-1 d-flex justify-content-between align-items-center">
+                        <div class="small text-muted">
+                            Costo real: <strong id="sim-est-costo">$0.00</strong> · Tiempo: <strong id="sim-est-mins">0 min</strong>
+                        </div>
+                        <div class="text-end">
+                            <span class="small text-muted me-1">Sugerido:</span>
+                            <span class="fs-4 fw-bold text-success" id="sim-est-total">$0.00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card card-body p-3">
+                <div class="fw-bold small mb-2 text-primary">1. Estilista, Insumos y Margen</div>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">Salario mensual estilista ($)</label>
+                        <input type="text" inputmode="decimal" data-e="salario_estilista_mensual" value="{{ cfg.estetica.salario_estilista_mensual }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Carga social (%)</label>
+                        <input type="text" inputmode="decimal" data-e="carga_social_pct" value="{{ cfg.estetica.carga_social_pct }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Horas laborales / mes</label>
+                        <input type="text" inputmode="decimal" data-e="horas_laborales_mes" value="{{ cfg.estetica.horas_laborales_mes }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Costo hora mano de obra</label>
+                        <input type="text" id="out-e-hora-mo" readonly value="{{ res_e.costo_hora_mo | moneda }}" class="form-control form-control-sm bg-light fw-semibold">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Galón Shampoo ($)</label>
+                        <input type="text" inputmode="decimal" data-e="costo_galon_shampoo" value="{{ cfg.estetica.costo_galon_shampoo }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Galón Acondicionador ($)</label>
+                        <input type="text" inputmode="decimal" data-e="costo_galon_acondicionador" value="{{ cfg.estetica.costo_galon_acondicionador }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Perfume / moños / algodón ($)</label>
+                        <input type="text" inputmode="decimal" data-e="costo_perfume_accesorios_servicio" value="{{ cfg.estetica.costo_perfume_accesorios_servicio }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Agua / Luz / Gas por baño ($)</label>
+                        <input type="text" inputmode="decimal" data-e="costo_energia_agua_gas_servicio" value="{{ cfg.estetica.costo_energia_agua_gas_servicio }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Juego navajas / tijeras ($)</label>
+                        <input type="text" inputmode="decimal" data-e="costo_juego_navajas_tijeras" value="{{ cfg.estetica.costo_juego_navajas_tijeras }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Vida útil (servicios)</label>
+                        <input type="text" inputmode="decimal" data-e="servicios_vida_navajas" value="{{ cfg.estetica.servicios_vida_navajas }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Indirectos fijos / baño ($)</label>
+                        <input type="text" inputmode="decimal" data-e="indirectos_fijos_servicio" value="{{ cfg.estetica.indirectos_fijos_servicio }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Margen utilidad (%)</label>
+                        <input type="text" inputmode="decimal" data-e="margen_utilidad_pct" value="{{ cfg.estetica.margen_utilidad_pct }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">Comisión (%)</label>
+                        <input type="text" inputmode="decimal" data-e="comision_estilista_pct" value="{{ cfg.estetica.comision_estilista_pct }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">Extra nudos (%)</label>
+                        <input type="text" inputmode="decimal" data-e="extra_nudos_pct" value="{{ cfg.estetica.extra_nudos_pct }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">Fuera hor. (%)</label>
+                        <input type="text" inputmode="decimal" data-e="recargo_fuera_horario_pct" value="{{ cfg.estetica.recargo_fuera_horario_pct }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Cargo corte raza ($)</label>
+                        <input type="text" inputmode="decimal" data-e="extra_corte_especifico_monto" value="{{ cfg.estetica.extra_corte_especifico_monto }}" class="form-control form-control-sm inp-e">
+                    </div>
+                    <div class="col-6 d-flex align-items-end pb-1">
+                        <label class="form-check form-check-inline mb-0 small">
+                            <input type="checkbox" id="chk-iva-estetica" class="form-check-input inp-e" {% if cfg.estetica.incluir_iva %}checked{% endif %}>
+                            <span class="form-check-label">Sumar IVA ({{ cfg.estetica.iva_pct }}%)</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card tabla-full mb-2">
+                <div class="card-header py-2">
+                    <span class="fw-bold small">Tarifario Base por Tamaño (5 tamaños · referencia Pelo Corto)</span>
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-hover vet-tabla align-middle">
+                        <thead>
+                            <tr>
+                                <th>Tamaño / Peso</th>
+                                <th style="width: 95px; min-width: 90px;">Min.</th>
+                                <th style="width: 95px; min-width: 90px;">Shamp. ml</th>
+                                <th class="text-end">Costo real</th>
+                                <th class="text-end">Baño base</th>
+                                <th class="text-end">+ Corte</th>
+                                <th class="text-end">+ Nudos</th>
+                                <th class="text-end">Fuera hor.</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-estetica-tallas">
+                            {% for t in res_e.tallas %}
+                            <tr data-idx="{{ loop.index0 }}">
+                                <td>
+                                    <div class="fw-semibold">{{ t.nombre }}</div>
+                                    <div class="text-muted small">{{ t.peso_rango }}</div>
+                                </td>
+                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm inp-talla-min" value="{{ t.minutos }}"></td>
+                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm inp-talla-sh" value="{{ t.ml_shampoo }}"></td>
+                                <td class="monto text-muted col-e-costo">{{ t.costo_directo | moneda }}</td>
+                                <td class="monto fw-bold text-primary col-e-base">{{ t.precio_sugerido | moneda }}</td>
+                                <td class="monto text-success col-e-corte">{{ t.precio_con_corte | moneda }}</td>
+                                <td class="monto text-warning col-e-nudos">{{ t.precio_con_nudos | moneda }}</td>
+                                <td class="monto text-danger fw-semibold col-e-fh">{{ t.precio_fuera_horario | moneda }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card tabla-full">
+                <div class="card-header py-2">
+                    <span class="fw-bold small">Multiplicadores por Tipo de Pelo (5 tipos editables)</span>
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-sm vet-tabla align-middle">
+                        <thead>
+                            <tr>
+                                <th>Tipo de pelo</th>
+                                <th style="width: 130px;">Factor tiempo (x)</th>
+                                <th style="width: 130px;">Factor insumos (x)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-estetica-pelos">
+                            {% for p in cfg.estetica.tipos_pelo %}
+                            <tr data-idx="{{ loop.index0 }}">
+                                <td class="fw-semibold">{{ p.nombre }}</td>
+                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm inp-pelo-tiempo" value="{{ p.factor_tiempo }}"></td>
+                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm inp-pelo-insumos" value="{{ p.factor_insumos }}"></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% call ui.modal("modal-nueva-raza", "Añadir raza al catálogo", "sm") %}
+    <form id="form-nueva-raza" class="row g-2">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Nombre de la raza *</label>
+            <input type="text" id="nr-nombre" required placeholder="Ej. Pastor Ganadero Australiano" class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Tamaño habitual</label>
+            <select id="nr-talla" class="form-select form-select-sm">
+                {% for t in cfg.estetica.tallas %}
+                <option value="{{ t.clave }}" {% if t.clave == 'mediano' %}selected{% endif %}>{{ t.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Tipo de pelo</label>
+            <select id="nr-pelo" class="form-select form-select-sm">
+                {% for p in cfg.estetica.tipos_pelo %}
+                <option value="{{ p.clave }}">{{ p.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="VetUI.cerrarModal('modal-nueva-raza')">Cancelar</button>
+            <button type="submit" class="btn btn-sm btn-outline-primary">Agregar raza</button>
+        </div>
+    </form>
+{% endcall %}
+
+{% call ui.modal("modal-ayuda-costos", "Guía de Cálculo — Transporte y Estética", "lg") %}
+    <div class="small" style="line-height: 1.55;">
+        <h6 class="fw-bold text-primary mb-1">1. Transporte ($ / km)</h6>
+        <ul class="mb-3">
+            <li><strong>Depreciación mensual:</strong> Resta el <em>Valor de rescate</em> al <em>Valor comercial actual de la unidad</em> y lo divide entre los meses de <em>Vida útil</em>.</li>
+            <li><strong>Nómina y fijos:</strong> Suma el salario del chofer más su <em>Carga social (%)</em>, seguro anual ÷ 12, tenencia/placas ÷ 12 y otros fijos mensuales, y los reparte entre los <em>Km recorridos al mes</em>.</li>
+            <li><strong>Variables por km:</strong> Divide gasolina ($/L ÷ rendimiento), cambio de aceite ($ ÷ km cambio), llantas ($ ÷ vida útil km), mantenimiento anual ÷ km anuales y desinfección ÷ km promedio por viaje.</li>
+            <li><strong>Tarifa final y Fuera de horario:</strong> Suma fijos + variables = <em>Costo real/km</em>, aplica el <em>Margen (%)</em> e IVA opcional. En el simulador, si marcas <em>Fuera de horario</em>, suma las horas extra y comisión del chofer con margen.</li>
+        </ul>
+
+        <h6 class="fw-bold text-primary mb-1">2. Estética (Raza, Pelo, Tamaño y Peso)</h6>
+        <ul class="mb-3">
+            <li><strong>Mano de obra por minuto:</strong> Convierte el salario del estilista + carga social entre sus horas laborales al mes para obtener el costo exacto de cada minuto trabajado.</li>
+            <li><strong>Insumos y equipo:</strong> Calcula el costo por mililitro de shampoo/acondicionador (galón ÷ 3,785 ml), prorratea navajas/tijeras entre su vida útil en servicios y suma luz, agua, gas, perfume/moños e indirectos fijos.</li>
+            <li><strong>Comisión y Margen neto:</strong> La comisión del estilista (%) se integra en la fórmula de venta para que tu <em>Margen de utilidad (%)</em> sea ganancia neta real.</li>
+            <li><strong>Multiplicadores por Tipo de Pelo:</strong> Parten de <em>Pelo corto (1.00x)</em> y escalan tiempo e insumos automáticamente para <em>Pelones, Pelo duro, Pelo largo y Doble capa</em>.</li>
+        </ul>
+
+        <div class="alert alert-info d-block py-2 px-3 mb-0">
+            <strong>Tip:</strong> Todos los campos recalculan en vivo mientras escribes. Cuando termines de ajustar tus costos o agregar razas, pulsa <strong>Guardar cambios</strong> para almacenarlos en el sistema.
+        </div>
+
+    </div>
+{% endcall %}
+{% endblock %}
+{% block scripts %}
+<script>
+const CFG_COSTOS = {{ cfg | tojson }};
+
+if (!CFG_COSTOS.estetica.razas || !CFG_COSTOS.estetica.razas.length) {
+    CFG_COSTOS.estetica.razas = [
+        { nombre: "Chihuahua", talla: "chico", pelo: "corto" },
+        { nombre: "Chihuahua Pelo Largo", talla: "chico", pelo: "largo" },
+        { nombre: "Xoloitzcuintle Mini", talla: "chico", pelo: "pelon" },
+        { nombre: "Xoloitzcuintle Estándar", talla: "mediano", pelo: "pelon" },
+        { nombre: "Crestado Chino", talla: "chico", pelo: "pelon" },
+        { nombre: "Pug", talla: "chico", pelo: "corto" },
+        { nombre: "Salchicha (Dachshund) Pelo Corto", talla: "chico", pelo: "corto" },
+        { nombre: "Salchicha (Dachshund) Pelo Largo", talla: "chico", pelo: "largo" },
+        { nombre: "Salchicha (Dachshund) Pelo Duro", talla: "chico", pelo: "duro" },
+        { nombre: "Yorkshire Terrier", talla: "chico", pelo: "largo" },
+        { nombre: "Maltés", talla: "chico", pelo: "largo" },
+        { nombre: "Shih Tzu", talla: "chico", pelo: "largo" },
+        { nombre: "Pomerania", talla: "chico", pelo: "doble_capa" },
+        { nombre: "Poodle Toy / Mini", talla: "chico", pelo: "largo" },
+        { nombre: "Poodle Mediano", talla: "mediano", pelo: "largo" },
+        { nombre: "Poodle Estándar", talla: "grande", pelo: "largo" },
+        { nombre: "Schnauzer Miniatura", talla: "chico", pelo: "duro" },
+        { nombre: "Schnauzer Estándar", talla: "mediano", pelo: "duro" },
+        { nombre: "Schnauzer Gigante", talla: "extragrande", pelo: "duro" },
+        { nombre: "West Highland White Terrier", talla: "chico", pelo: "duro" },
+        { nombre: "Jack Russell Terrier", talla: "chico", pelo: "corto" },
+        { nombre: "Boston Terrier", talla: "chico", pelo: "corto" },
+        { nombre: "Bulldog Francés", talla: "mediano", pelo: "corto" },
+        { nombre: "Bulldog Inglés", talla: "mediano", pelo: "corto" },
+        { nombre: "Beagle", talla: "mediano", pelo: "corto" },
+        { nombre: "Cocker Spaniel", talla: "mediano", pelo: "largo" },
+        { nombre: "Border Collie", talla: "mediano", pelo: "doble_capa" },
+        { nombre: "Pastor Australiano", talla: "mediano", pelo: "doble_capa" },
+        { nombre: "Shar Pei", talla: "mediano", pelo: "corto" },
+        { nombre: "Pitbull / American Bully", talla: "mediano", pelo: "corto" },
+        { nombre: "Boxer", talla: "grande", pelo: "corto" },
+        { nombre: "Labrador Retriever", talla: "grande", pelo: "corto" },
+        { nombre: "Golden Retriever", talla: "grande", pelo: "doble_capa" },
+        { nombre: "Husky Siberiano", talla: "grande", pelo: "doble_capa" },
+        { nombre: "Pastor Alemán", talla: "grande", pelo: "doble_capa" },
+        { nombre: "Pastor Belga Malinois", talla: "grande", pelo: "corto" },
+        { nombre: "Samoyedo", talla: "grande", pelo: "doble_capa" },
+        { nombre: "Chow Chow", talla: "grande", pelo: "doble_capa" },
+        { nombre: "Akita Inu", talla: "extragrande", pelo: "doble_capa" },
+        { nombre: "Alaskan Malamute", talla: "extragrande", pelo: "doble_capa" },
+        { nombre: "Rottweiler", talla: "extragrande", pelo: "corto" },
+        { nombre: "Bernés de la Montaña", talla: "extragrande", pelo: "doble_capa" },
+        { nombre: "San Bernardo", talla: "gigante", pelo: "doble_capa" },
+        { nombre: "Gran Danés", talla: "gigante", pelo: "corto" },
+        { nombre: "Terranova", talla: "gigante", pelo: "doble_capa" },
+        { nombre: "Mestizo / Criollo", talla: "mediano", pelo: "corto" }
+    ];
+}
+
+if (!CFG_COSTOS.estetica.tipos_pelo || CFG_COSTOS.estetica.tipos_pelo.length !== 5) {
+    CFG_COSTOS.estetica.tipos_pelo = [
+        { clave: "pelon", nombre: "Pelones", factor_tiempo: 0.75, factor_insumos: 0.60 },
+        { clave: "corto", nombre: "Pelo corto", factor_tiempo: 1.00, factor_insumos: 1.00 },
+        { clave: "duro", nombre: "Pelo duro", factor_tiempo: 1.25, factor_insumos: 1.15 },
+        { clave: "largo", nombre: "Pelo largo", factor_tiempo: 1.35, factor_insumos: 1.30 },
+        { clave: "doble_capa", nombre: "Doble capa", factor_tiempo: 1.50, factor_insumos: 1.45 },
+    ];
+}
+
+const TOOLTIPS_COSTOS = {
+    // Transporte
+    valor_unidad: "Valor comercial actual del vehículo hoy. Sirve de base para calcular su desgaste.",
+    valor_rescate: "Monto estimado en el que podrás vender el vehículo al terminar su vida útil.",
+    vida_util_anios: "Años de buen funcionamiento proyectados para recuperar el valor de la unidad.",
+    km_mensuales: "Total de kilómetros que recorre la unidad en un mes. Divide todos los costos fijos.",
+    dias_laborales_mes: "Días operativos al mes de la unidad de transporte (referencia operativa).",
+    km_promedio_viaje: "Distancia promedio por traslado; sirve para prorratear la desinfección por km.",
+    salario_chofer_mensual: "Sueldo base mensual del chofer antes de prestaciones.",
+    carga_social_pct: "Porcentaje adicional sobre el sueldo por IMSS, aguinaldo, prima vacacional e impuestos.",
+    otros_fijos_mensuales: "Gastos fijos cada mes como GPS, telefonía del chofer o pensiones.",
+    seguro_anual: "Costo anual de la póliza de seguro vehicular (se divide entre 12 meses).",
+    impuestos_tenencia_anual: "Pago anual de tenencia, refrendo, placas y verificación vehicular.",
+    tarifa_hora_extra_chofer: "Pago adicional por cada hora trabajada fuera del horario regular.",
+    comision_fuera_horario_chofer: "Bono o comisión fija otorgada al chofer por realizar un viaje fuera de horario.",
+    precio_gasolina_litro: "Precio vigente por litro de combustible. Actualízalo cuando suba la gasolina.",
+    rendimiento_km_litro: "Kilómetros reales que rinde la unidad por cada litro de gasolina en ciudad.",
+    desinfeccion_por_viaje: "Costo de sanitizante y limpieza aplicado entre cada traslado de mascota.",
+    costo_cambio_aceite: "Costo total de afinación menor / cambio de aceite y filtro.",
+    km_cambio_aceite: "Cada cuántos kilómetros se realiza el cambio de aceite.",
+    mantenimiento_anual: "Presupuesto anual para frenos, suspensión, batería y reparaciones preventivas.",
+    costo_juego_llantas: "Costo del juego completo de 4 llantas nuevas.",
+    vida_llantas_km: "Kilómetros estimados de duración del juego de llantas antes de reemplazarlas.",
+    margen_utilidad_pct: "Porcentaje de ganancia deseado por encima del costo operativo real por km.",
+    tarifa_minima_sugerida: "Monto mínimo a cobrar aunque el traslado sea muy corto (ej. 1 a 2 km).",
+    // Estética
+    salario_estilista_mensual: "Sueldo base mensual del estilista canino antes de prestaciones.",
+    horas_laborales_mes: "Total de horas trabajadas al mes (ej. 8 hrs x 24 días = 192 hrs). Define el costo/minuto.",
+    costo_galon_shampoo: "Precio de compra del galón de shampoo (3,785 ml) para calcular costo por ml.",
+    costo_galon_acondicionador: "Precio de compra del galón de acondicionador (3,785 ml).",
+    costo_perfume_accesorios_servicio: "Costo promedio por servicio de perfume, moños, pañuelo y algodón.",
+    costo_energia_agua_gas_servicio: "Consumo estimado de agua, luz (secadora/turbina) y gas por baño.",
+    costo_juego_navajas_tijeras: "Inversión en cuchillas, navajas y afilado de tijeras.",
+    servicios_vida_navajas: "Cantidad de servicios que rinde el equipo antes de requerir reemplazo o afilado.",
+    indirectos_fijos_servicio: "Prorrateo por servicio de renta del área, lavado de toallas y limpieza.",
+    comision_estilista_pct: "Porcentaje de comisión que recibe el estilista sobre el precio del servicio.",
+    extra_nudos_pct: "Porcentaje adicional que se suma cuando la mascota llega con pelo anudado o enredado.",
+    recargo_fuera_horario_pct: "Porcentaje extra aplicado a servicios urgentes o fuera de horario.",
+    extra_corte_especifico_monto: "Monto fijo adicional cuando incluye corte estético o arreglo de raza."
+};
+
+(function aplicarTooltipsCostos() {
+    document.querySelectorAll("[data-t]").forEach((el) => {
+        if (TOOLTIPS_COSTOS[el.dataset.t]) el.title = TOOLTIPS_COSTOS[el.dataset.t];
+    });
+    document.querySelectorAll("[data-e]").forEach((el) => {
+        if (TOOLTIPS_COSTOS[el.dataset.e]) el.title = TOOLTIPS_COSTOS[el.dataset.e];
+    });
+    document.querySelectorAll(".inp-talla-min").forEach((el) => {
+        el.title = "Minutos base que toma bañar y secar este tamaño en pelo corto.";
+    });
+    document.querySelectorAll(".inp-talla-sh").forEach((el) => {
+        el.title = "Mililitros base de shampoo consumidos por este tamaño en pelo corto.";
+    });
+    document.querySelectorAll(".inp-pelo-tiempo").forEach((el) => {
+        el.title = "Multiplicador de tiempo respecto a pelo corto (1.00 = mismo tiempo, 1.35 = 35% más tiempo).";
+    });
+    document.querySelectorAll(".inp-pelo-insumos").forEach((el) => {
+        el.title = "Multiplicador de consumo de shampoo/acondicionador respecto a pelo corto.";
+    });
+    const simKm = document.getElementById("sim-km-viaje");
+    if (simKm) simKm.title = "Ingresa los kilómetros totales del recorrido (ida y vuelta).";
+    const simHr = document.getElementById("sim-horas-extra");
+    if (simHr) simHr.title = "Horas extra del chofer aplicables cuando el servicio es fuera de horario.";
+    const simPeso = document.getElementById("sim-est-peso");
+    if (simPeso) simPeso.title = "Escribe el peso en kg para seleccionar automáticamente el tamaño correspondiente.";
+})();
+
+(function poblarSelectPelos() {
+    const selPelo = document.getElementById("sim-est-pelo");
+    if (selPelo) {
+        selPelo.innerHTML = CFG_COSTOS.estetica.tipos_pelo
+            .map((p) => `<option value="${p.clave}" ${p.clave === "corto" ? "selected" : ""}>${VetUI.escapeHtml(p.nombre)}</option>`)
+            .join("");
+    }
+    const selNrPelo = document.getElementById("nr-pelo");
+    if (selNrPelo) {
+        selNrPelo.innerHTML = CFG_COSTOS.estetica.tipos_pelo
+            .map((p) => `<option value="${p.clave}">${VetUI.escapeHtml(p.nombre)}</option>`)
+            .join("");
+    }
+    const tbodyPelos = document.getElementById("tbody-estetica-pelos");
+    if (tbodyPelos && !tbodyPelos.children.length) {
+        tbodyPelos.innerHTML = CFG_COSTOS.estetica.tipos_pelo.map((p, i) => `
+            <tr data-idx="${i}">
+                <td class="fw-semibold">${VetUI.escapeHtml(p.nombre)}</td>
+                <td><input type="text" inputmode="decimal" class="form-control form-control-sm inp-pelo-tiempo" value="${p.factor_tiempo}"></td>
+                <td><input type="text" inputmode="decimal" class="form-control form-control-sm inp-pelo-insumos" value="${p.factor_insumos}"></td>
+            </tr>`).join("");
+    }
+})();
+
+(function poblarSelectRazas() {
+    const sel = document.getElementById("sim-est-raza");
+    if (!sel) return;
+    CFG_COSTOS.estetica.razas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    sel.innerHTML = '<option value="">— Seleccionar raza (opcional) —</option>' +
+        CFG_COSTOS.estetica.razas.map((r, i) => `<option value="${i}">${VetUI.escapeHtml(r.nombre)}</option>`).join("");
+})();
+
+function numVal(v, def = 0) {
+    if (v === null || v === undefined) return def;
+    const n = parseFloat(String(v).replace(/,/g, "").trim());
+    return Number.isFinite(n) ? n : def;
+}
+
+function cambiarTabCostos(tab, btn) {
+    document.querySelectorAll("#tabs-costos .nav-link").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("panel-costos-transporte").classList.toggle("d-none", tab !== "transporte");
+    document.getElementById("panel-costos-estetica").classList.toggle("d-none", tab !== "estetica");
+}
+
+function aplicarRazaEstetica(idxStr) {
+    if (idxStr === "") return;
+    const r = CFG_COSTOS.estetica.razas[parseInt(idxStr, 10)];
+    if (!r) return;
+    document.getElementById("sim-est-talla").value = r.talla;
+    document.getElementById("sim-est-pelo").value = r.pelo;
+    recalcularTodoCostos();
+}
+
+function ajustarTallaPorPeso(pesoStr) {
+    const kg = numVal(pesoStr, 0);
+    if (kg > 0) {
+        let clave = "chico";
+        if (kg > 45) clave = "gigante";
+        else if (kg > 32) clave = "extragrande";
+        else if (kg > 20) clave = "grande";
+        else if (kg > 10) clave = "mediano";
+        document.getElementById("sim-est-talla").value = clave;
+    }
+    recalcularTodoCostos();
+}
+
+document.getElementById("form-nueva-raza").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const nombre = document.getElementById("nr-nombre").value.trim();
+    const talla = document.getElementById("nr-talla").value;
+    const pelo = document.getElementById("nr-pelo").value;
+    if (!nombre) return;
+
+    CFG_COSTOS.estetica.razas.push({ nombre, talla, pelo });
+    CFG_COSTOS.estetica.razas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+
+    const sel = document.getElementById("sim-est-raza");
+    sel.innerHTML = '<option value="">— Seleccionar raza (opcional) —</option>' +
+        CFG_COSTOS.estetica.razas.map((r, i) => `<option value="${i}">${VetUI.escapeHtml(r.nombre)}</option>`).join("");
+
+    const nuevoIdx = CFG_COSTOS.estetica.razas.findIndex((r) => r.nombre === nombre);
+    if (nuevoIdx >= 0) {
+        sel.value = String(nuevoIdx);
+        aplicarRazaEstetica(String(nuevoIdx));
+    }
+
+    document.getElementById("nr-nombre").value = "";
+    VetUI.cerrarModal("modal-nueva-raza");
+    VetUI.toast(`Raza "${nombre}" agregada (pulsa Guardar cambios para conservarla)`, "ok", 3500);
+});
+
+function leerPayloadCostos() {
+    const transporte = { ...CFG_COSTOS.transporte };
+    document.querySelectorAll("[data-t]").forEach((inp) => {
+        transporte[inp.dataset.t] = numVal(inp.value, 0);
+    });
+    transporte.incluir_iva = document.getElementById("chk-iva-transporte").checked;
+
+    const estetica = { ...CFG_COSTOS.estetica };
+    document.querySelectorAll("[data-e]").forEach((inp) => {
+        estetica[inp.dataset.e] = numVal(inp.value, 0);
+    });
+    estetica.incluir_iva = document.getElementById("chk-iva-estetica").checked;
+
+    const tallas = [];
+    document.querySelectorAll("#tbody-estetica-tallas tr").forEach((tr, i) => {
+        const orig = CFG_COSTOS.estetica.tallas[i];
+        tallas.push({
+            clave: orig.clave,
+            nombre: orig.nombre,
+            peso_rango: orig.peso_rango,
+            minutos: numVal(tr.querySelector(".inp-talla-min").value, 0),
+            ml_shampoo: numVal(tr.querySelector(".inp-talla-sh").value, 0),
+            ml_acond: orig.ml_acond,
+        });
+    });
+    estetica.tallas = tallas;
+
+    const tipos_pelo = [];
+    document.querySelectorAll("#tbody-estetica-pelos tr").forEach((tr, i) => {
+        const orig = CFG_COSTOS.estetica.tipos_pelo[i];
+        tipos_pelo.push({
+            clave: orig.clave,
+            nombre: orig.nombre,
+            factor_tiempo: Math.max(0.2, numVal(tr.querySelector(".inp-pelo-tiempo").value, 1)),
+            factor_insumos: Math.max(0.2, numVal(tr.querySelector(".inp-pelo-insumos").value, 1)),
+        });
+    });
+    estetica.tipos_pelo = tipos_pelo;
+    estetica.razas = CFG_COSTOS.estetica.razas;
+
+    return { transporte, estetica };
+}
+function recalcularTodoCostos() {
+    const { transporte: t, estetica: e } = leerPayloadCostos();
+
+    const kmMes = Math.max(1, t.km_mensuales);
+    const vidaAnios = Math.max(0.5, t.vida_util_anios);
+    const depMes = Math.max(0, t.valor_unidad - t.valor_rescate) / (vidaAnios * 12);
+    const salMes = t.salario_chofer_mensual * (1 + t.carga_social_pct / 100);
+    const fijosMes = depMes + salMes + (t.seguro_anual / 12) + (t.impuestos_tenencia_anual / 12) + t.otros_fijos_mensuales;
+    const fijoKm = fijosMes / kmMes;
+
+    const gasKm = t.precio_gasolina_litro / Math.max(0.1, t.rendimiento_km_litro);
+    const aceiteKm = t.costo_cambio_aceite / Math.max(1, t.km_cambio_aceite);
+    const llantasKm = t.costo_juego_llantas / Math.max(1, t.vida_llantas_km);
+    const mantKm = t.mantenimiento_anual / (kmMes * 12);
+    const desinfKm = t.desinfeccion_por_viaje / Math.max(1, t.km_promedio_viaje);
+    const varKm = gasKm + aceiteKm + llantasKm + mantKm + desinfKm;
+
+    const costoKm = fijoKm + varKm;
+    const ivaT = t.incluir_iva ? (1 + (t.iva_pct || 16) / 100) : 1;
+    const precioKm = costoKm * (1 + t.margen_utilidad_pct / 100) * ivaT;
+
+    document.getElementById("out-t-dep").textContent = VetUI.fmtMonto(depMes);
+    document.getElementById("out-t-sal").textContent = VetUI.fmtMonto(salMes);
+    document.getElementById("out-t-fijo-km").textContent = VetUI.fmtMonto(fijoKm);
+    document.getElementById("out-t-gas-km").textContent = VetUI.fmtMonto(gasKm);
+    document.getElementById("out-t-var-km").textContent = VetUI.fmtMonto(varKm);
+    document.getElementById("out-t-costo-km").textContent = VetUI.fmtMonto(costoKm);
+    document.getElementById("out-t-precio-km").textContent = VetUI.fmtMonto(precioKm);
+
+    document.getElementById("badge-tarifa-km").textContent = `Tarifa Transporte: ${VetUI.fmtMonto(precioKm)}/km`;
+    document.getElementById("badge-costo-km").textContent = `Costo real: ${VetUI.fmtMonto(costoKm)}/km`;
+
+    const kmSim = numVal(document.getElementById("sim-km-viaje")?.value, 0);
+    const esFh = Boolean(document.getElementById("sim-fuera-horario")?.checked);
+    const hrsExtra = esFh ? numVal(document.getElementById("sim-horas-extra")?.value, 0) : 0;
+
+    const baseViaje = Math.max(t.tarifa_minima_sugerida || 0, kmSim * precioKm);
+    let extraFh = 0;
+    if (esFh) {
+        const costoExtraBruto = (hrsExtra * (t.tarifa_hora_extra_chofer || 0)) + (t.comision_fuera_horario_chofer || 0);
+        extraFh = costoExtraBruto * (1 + t.margen_utilidad_pct / 100) * ivaT;
+    }
+    const totalViaje = baseViaje + extraFh;
+    document.getElementById("sim-total-viaje").textContent = VetUI.fmtMonto(totalViaje);
+    document.getElementById("sim-desglose-fh").textContent = esFh
+        ? `Incluye ${VetUI.fmtMonto(baseViaje)} base + ${VetUI.fmtMonto(extraFh)} por tiempo extra y comisión fuera de horario.`
+        : "Tarifa en horario regular.";
+
+    const horasMes = Math.max(1, e.horas_laborales_mes);
+    const salEstMes = e.salario_estilista_mensual * (1 + e.carga_social_pct / 100);
+    const costoMinMo = salEstMes / (horasMes * 60);
+    document.getElementById("out-e-hora-mo").value = VetUI.fmtMonto(costoMinMo * 60);
+
+    const mlGalon = Math.max(1, e.ml_por_galon || 3785);
+    const costoMlSh = e.costo_galon_shampoo / mlGalon;
+    const costoMlAc = e.costo_galon_acondicionador / mlGalon;
+    const navajaServ = e.costo_juego_navajas_tijeras / Math.max(1, e.servicios_vida_navajas);
+    const fijosServ = e.costo_perfume_accesorios_servicio + navajaServ + e.costo_energia_agua_gas_servicio + e.indirectos_fijos_servicio;
+
+    const comPct = (e.comision_estilista_pct || 0) / 100;
+    const fhPct = (e.recargo_fuera_horario_pct || 0) / 100;
+    const ivaE = e.incluir_iva ? (1 + (e.iva_pct || 16) / 100) : 1;
+    const denom = Math.max(0.1, 1 - comPct * (1 + e.margen_utilidad_pct / 100));
+
+    document.querySelectorAll("#tbody-estetica-tallas tr").forEach((tr, i) => {
+        const item = e.tallas[i];
+        const costoSinCom = (item.minutos * costoMinMo) + (item.ml_shampoo * costoMlSh) + (item.ml_acond * costoMlAc) + fijosServ;
+        const precioSinIva = (costoSinCom * (1 + e.margen_utilidad_pct / 100)) / denom;
+        const costoTotal = costoSinCom + (precioSinIva * comPct);
+
+        const pBase = precioSinIva * ivaE;
+        const pCorte = pBase + (e.extra_corte_especifico_monto * ivaE);
+        const pNudos = pBase * (1 + e.extra_nudos_pct / 100);
+        const pFh = pBase * (1 + fhPct);
+
+        tr.querySelector(".col-e-costo").textContent = VetUI.fmtMonto(costoTotal);
+        tr.querySelector(".col-e-base").textContent = VetUI.fmtMonto(pBase);
+        tr.querySelector(".col-e-corte").textContent = VetUI.fmtMonto(pCorte);
+        tr.querySelector(".col-e-nudos").textContent = VetUI.fmtMonto(pNudos);
+        tr.querySelector(".col-e-fh").textContent = VetUI.fmtMonto(pFh);
+    });
+
+    const tallaClave = document.getElementById("sim-est-talla")?.value || "mediano";
+    const peloClave = document.getElementById("sim-est-pelo")?.value || "corto";
+    const tallaObj = e.tallas.find((x) => x.clave === tallaClave) || e.tallas[1];
+    const peloObj = e.tipos_pelo.find((x) => x.clave === peloClave) || e.tipos_pelo[1];
+
+    const minsEst = tallaObj.minutos * peloObj.factor_tiempo;
+    const shEst = tallaObj.ml_shampoo * peloObj.factor_insumos;
+    const acEst = (tallaObj.ml_acond || 20) * peloObj.factor_insumos;
+
+    const costoSinComSim = (minsEst * costoMinMo) + (shEst * costoMlSh) + (acEst * costoMlAc) + fijosServ;
+    const precioSinIvaSim = (costoSinComSim * (1 + e.margen_utilidad_pct / 100)) / denom;
+    let costoFinalSim = costoSinComSim + (precioSinIvaSim * comPct);
+    let precioFinalSim = precioSinIvaSim * ivaE;
+
+    if (document.getElementById("sim-est-corte")?.checked) {
+        precioFinalSim += (e.extra_corte_especifico_monto * ivaE);
+    }
+    if (document.getElementById("sim-est-nudos")?.checked) {
+        precioFinalSim *= (1 + e.extra_nudos_pct / 100);
+    }
+    if (document.getElementById("sim-est-fh")?.checked) {
+        precioFinalSim *= (1 + fhPct);
+    }
+
+    document.getElementById("sim-est-mins").textContent = `${Math.round(minsEst)} min`;
+    document.getElementById("sim-est-costo").textContent = VetUI.fmtMonto(costoFinalSim);
+    document.getElementById("sim-est-total").textContent = VetUI.fmtMonto(precioFinalSim);
+}
+
+document.addEventListener("input", (e) => {
+    if (e.target.closest("#panel-costos-transporte, #panel-costos-estetica")) {
+        recalcularTodoCostos();
+    }
+});
+document.addEventListener("change", (e) => {
+    if (e.target.matches("#chk-iva-transporte, #chk-iva-estetica")) {
+        recalcularTodoCostos();
+    }
+});
+
+async function guardarCostosServicios(btn) {
+    const payload = leerPayloadCostos();
+    try {
+        await VetUI.api("/costos_servicios/guardar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        }, btn);
+        VetUI.toast("Parámetros de costos y razas guardados", "ok");
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+async function restaurarCostosServicios() {
+    VetUI.cerrarMenusMas();
+    if (!confirm("¿Restaurar todos los parámetros y razas a los valores sugeridos?")) return;
+    await VetUI.api("/costos_servicios/restaurar", { method: "POST" });
+    location.reload();
+}
+
+recalcularTodoCostos();
+</script>
+{% endblock %}

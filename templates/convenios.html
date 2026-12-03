@@ -20,7 +20,7 @@
     <div class="fw-bold mb-1"><i class="ti ti-alert-triangle me-1"></i>Convenios vencidos o próximos a vencer:</div>
     {% for a in alertas %}
     <div class="d-flex justify-content-between align-items-center py-1 border-top">
-        <span>
+        <span class="me-1">
             <strong>{{ a.folio }}</strong> — {{ a.propietario }} ({{ a.mascota }}) · Saldo: <strong>{{ a.pendiente | moneda }}</strong>
             {% if a.alerta.tipo == 'vencido' %}
             <span class="badge bg-danger ms-1">Vencido hace {{ a.alerta.dias }} d</span>
@@ -28,6 +28,7 @@
             <span class="badge bg-warning ms-1">Vence en {{ a.alerta.dias }} d</span>
             {% endif %}
         </span>
+        
         <div class="d-flex gap-1">
             <a href="/convenios/{{ a.id }}/editar" class="btn btn-sm btn-outline-primary">Ver</a>
             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="marcarAlertaVista({{ a.id }}, this)">Ocultar hoy</button>

@@ -291,9 +291,24 @@ def init_db() -> None:
             ("cpc_albaranes", "nhc", "TEXT DEFAULT ''"),
             ("cpc_albaranes", "numero_factura", "TEXT DEFAULT ''"),
             ("cpc_albaranes", "observaciones_factura", "TEXT DEFAULT ''"),
+            ("cpc_clientes", "es_colaborador", "INTEGER NOT NULL DEFAULT 0"),
+            ("cpc_albaranes", "sucursal", "TEXT DEFAULT ''"),
         ]
         for tabla, col, defn in migraciones:
             agregar_columna_si_falta(conn, tabla, col, defn)
+
+        conn.execute(
+            "UPDATE cpc_clientes SET sucursal = 'baalak' WHERE sucursal IS NULL OR TRIM(sucursal) = ''"
+        )
+
+        conn.execute(
+            """UPDATE cpc_albaranes
+               SET sucursal = COALESCE(
+                   NULLIF((SELECT c.sucursal FROM cpc_clientes c WHERE c.id = cpc_albaranes.cpc_cliente_id), ''),
+                   'baalak'
+               )
+               WHERE sucursal IS NULL OR TRIM(sucursal) = ''"""
+        )
 
         conn.commit()
     finally:

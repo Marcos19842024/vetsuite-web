@@ -56,5 +56,5 @@ def construir_url_wa(telefono: str | None, mensaje: str = "") -> str:
     tel = limpiar_telefono(telefono, con_lada_mx=True)
     if not tel:
         return ""
-    base = f"https://wa.me{tel}"
+    base = f"https://wa.me/{tel}"
     return f"{base}?text={quote(mensaje, safe='')}" if mensaje else base

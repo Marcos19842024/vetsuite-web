@@ -17,11 +17,6 @@
     </div>
 
     <div class="vet-toolbar-grupo">
-        <select id="select-rol-cpc" class="form-select form-select-sm" style="width: 145px;" onchange="cambiarRolCpc(this.value)">
-            <option value="admin">Vista: Admin</option>
-            <option value="recepcion">Vista: Recepción</option>
-        </select>
-
         {% set items_mas = [
             {"texto": "Reverificar convenios", "icono": "ti-arrows-exchange", "onclick": "reverificarConveniosCpc()"},
             {"texto": "Limpiar registros basura", "icono": "ti-trash", "onclick": "limpiarBasuraCpc()"},
@@ -31,6 +26,14 @@
 </div>
 
 <div class="vet-filtros">
+    <div class="vet-filtro-item">
+        <label>Sucursal</label>
+        <select id="f-sucursal" class="form-select form-select-sm" onchange="cargarCpc()">
+            <option value="">Todas</option>
+            <option value="baalak">Baalak</option>
+            <option value="prado">Prado</option>
+        </select>
+    </div>
     <div class="vet-filtro-item">
         <label>Semáforo</label>
         <select id="f-semaforo" class="form-select form-select-sm" onchange="cargarCpc()">
@@ -45,7 +48,7 @@
         <label>Estado</label>
         <select id="f-estado" class="form-select form-select-sm" onchange="cargarCpc()">
             <option value="">Todos</option>
-            {% for est in ["pendiente", "contactado", "promesa_pago", "pagado", "no_localizado", "disputa", "convenio", "institucional"] %}
+            {% for est in ["pendiente", "contactado", "promesa_pago", "pagado", "no_localizado", "disputa", "convenio", "institucional", "colaborador"] %}
             <option value="{{ est }}">{{ est | replace('_', ' ') | capitalize }}</option>
             {% endfor %}
         </select>
@@ -59,12 +62,10 @@
             <input class="form-check-input" type="checkbox" id="chk-solo-vencidas" checked onchange="cargarCpc()">
             <span class="form-check-label">Solo con saldo</span>
         </label>
-        <label class="form-check form-check-inline mb-0 small" id="wrap-chk-inst">
-            <input class="form-check-input" type="checkbox" id="chk-institucionales" onchange="cargarCpc()">
-            <span class="form-check-label">Incluir institucionales</span>
-        </label>
     </div>
 </div>
+
+<div id="alerta-importacion-cpc" class="mb-2"></div>
 
 <div class="card tabla-full">
     <div class="vet-tabla-wrap">
@@ -111,30 +112,39 @@
 {% call ui.modal("modal-detalle-cpc", "Expediente y seguimiento de cuenta", "xl") %}
     <div id="detalle-cpc-contenido">Cargando...</div>
 {% endcall %}
+
+{% call ui.modal("modal-editar-ec-cpc", "Editar Estado de Cuenta — WhatsApp", "lg") %}
+    <div class="bg-white rounded p-1">
+        <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
+            <span class="text-muted small">Destinatario: <strong class="text-dark" id="ec-modal-destinatario">—</strong></span>
+            <span class="badge bg-success-lt text-success" id="ec-modal-tel">—</span>
+        </div>
+        <div class="mb-2">
+            <textarea id="txt-estado-cuenta-cpc" rows="12" class="form-control form-control-sm bg-white text-dark" style="min-height: 280px; font-size: 0.85rem; line-height: 1.45; resize: vertical;"></textarea>
+            <div class="form-text small">Puedes editar libremente el texto, agregar notas o ajustar detalles antes de abrir WhatsApp.</div>
+        </div>
+        <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+            <button type="button" class="btn btn-sm btn-outline-success" onclick="confirmarEnvioEstadoCuentaCpc(this)">
+                <i class="ti ti-brand-whatsapp me-1"></i>Abrir WhatsApp y registrar
+            </button>
+        </div>
+    </div>
+{% endcall %}
 {% endblock %}
 
 {% block scripts %}
 <script>
 let cpcFilas = [];
-let cpcRol = "admin";
 let cpcClienteActual = null;
 
-function cambiarRolCpc(rol) {
-    cpcRol = rol;
-    const esAdmin = rol === "admin";
-    document.getElementById("btn-importar-cpc").classList.toggle("d-none", !esAdmin);
-    document.getElementById("wrap-chk-inst").classList.toggle("d-none", !esAdmin);
-    cargarCpc();
-}
-
 async function cargarCpc() {
-    const params = new URLSearchParams({
+        const params = new URLSearchParams({
+        sucursal: document.getElementById("f-sucursal").value,
         estado: document.getElementById("f-estado").value,
         semaforo: document.getElementById("f-semaforo").value,
         solo_vencidas: document.getElementById("chk-solo-vencidas").checked ? 1 : 0,
-        incluir_institucionales: document.getElementById("chk-institucionales").checked ? 1 : 0,
-        rol: cpcRol,
     });
+
     const data = await VetUI.api(`/cuentas_por_cobrar/datos?${params}`);
     cpcFilas = data.filas || [];
 
@@ -161,11 +171,21 @@ function filtrarTablaCpc() {
     }
 
     tbody.innerHTML = lista.map((c) => {
-        const atenuada = c.es_institucional || c.es_convenio || c.estado === "pagado" ? "opacity-75" : "";
+        const atenuada = c.es_institucional || c.es_colaborador || c.es_convenio || c.estado === "pagado" ? "opacity-75" : "";
+        const sucNorm = (c.sucursal || "").toLowerCase();
+        const sucLabel = sucNorm === "ambas"
+            ? '<span class="badge bg-indigo-lt text-indigo">Baalak + Prado</span>'
+            : (sucNorm === "prado"
+                ? '<span class="badge bg-purple-lt text-purple">Prado</span>'
+                : '<span class="badge bg-blue-lt text-blue">Baalak</span>');
+        const badgeConv = c.es_convenio && (c.es_institucional || c.es_colaborador)
+            ? ` <span class="badge bg-warning-lt text-warning ms-1">Convenio ${VetUI.escapeHtml(c.convenio_folio || "")}</span>`
+            : "";
+
         return `<tr class="${atenuada}" data-id="${c.id}" style="cursor: pointer;">
             <td>
                 <div class="fw-semibold">${VetUI.escapeHtml(c.nombre)}</div>
-                <div class="text-muted small">ID QVET: ${VetUI.escapeHtml(c.idcliente_qvet)} ${c.convenio_folio ? `· <strong>${VetUI.escapeHtml(c.convenio_folio)}</strong>` : ""}</div>
+                <div class="text-muted small">${sucLabel} ID QVET: ${VetUI.escapeHtml(c.idcliente_qvet)} ${c.convenio_folio ? `· <strong>${VetUI.escapeHtml(c.convenio_folio)}</strong>` : ""}</div>
             </td>
             <td class="text-nowrap">${VetUI.escapeHtml(c.telefono || "—")}</td>
             <td class="text-center">${c.n_albaranes}</td>
@@ -176,7 +196,7 @@ function filtrarTablaCpc() {
             <td class="monto">${VetUI.fmtMonto(c.monto_total)}</td>
             <td class="monto text-success">${VetUI.fmtMonto(c.monto_cobrado)}</td>
             <td class="monto fw-semibold text-danger">${VetUI.fmtMonto(c.saldo)}</td>
-            <td><span class="chip-estado chip-${c.estado}">${VetUI.escapeHtml(c.estado.replace("_", " "))}</span></td>
+            <td><span class="chip-estado chip-${c.estado}">${VetUI.escapeHtml(c.estado.replace("_", " "))}</span>${badgeConv}</td>
             <td class="text-nowrap small text-muted">${c.ultimo_contacto || "—"}</td>
         </tr>`;
     }).join("");
@@ -206,23 +226,26 @@ async function abrirDetalleCpc(cid) {
     const c = data.cliente;
     document.getElementById("modal-detalle-cpc-titulo").textContent = `${c.nombre} (ID QVET: ${c.idcliente_qvet})`;
 
-    const albsHtml = (data.albaranes || []).map((a) => `
+    const albsHtml = (data.albaranes || []).map((a) => {
+        const sucAlb = (a.sucursal || "").toLowerCase() === "prado" ? "Prado" : "Baalak";
+        return `
         <tr>
-            <td>${VetUI.escapeHtml(a.num_albaran || a.codigo_albaran)}</td>
+            <td>${VetUI.escapeHtml(a.num_albaran || a.codigo_albaran)} <span class="badge bg-secondary-lt text-secondary ms-1">${sucAlb}</span></td>
             <td>${a.fecha_albaran}</td>
             <td>${VetUI.escapeHtml(a.paciente || "—")}</td>
             <td class="monto">${VetUI.fmtMonto(a.total_importe)}</td>
             <td class="monto text-success">${VetUI.fmtMonto(a.cobrado_linea)}</td>
             <td class="monto text-danger fw-semibold">${VetUI.fmtMonto(a.deuda)}</td>
-        </tr>`).join("");
+        </tr>`;
+    }).join("");
 
     const bitHtml = (data.bitacora || []).map((b) => `
-        <div class="border-bottom py-1 small">
-            <strong>${b.fecha} ${b.hora}</strong> · <span class="badge bg-secondary">${VetUI.escapeHtml(b.tipo_contacto)}</span>
-            ${b.resultado ? `<span class="badge bg-primary">${VetUI.escapeHtml(b.resultado)}</span>` : ""}
-            ${b.promesa_fecha ? `<span class="text-warning fw-semibold ms-1">Promesa: ${b.promesa_fecha} (${VetUI.fmtMonto(b.promesa_monto)})</span>` : ""}
-            <div class="text-muted">${VetUI.escapeHtml(b.observaciones || "")}</div>
-        </div>`).join("") || '<div class="text-muted small">Sin movimientos en bitácora.</div>';
+    <div class="border-bottom py-1 small">
+        <strong>${b.fecha} ${b.hora}</strong> · <span class="badge bg-secondary">${VetUI.escapeHtml(b.tipo_contacto)}</span>
+        ${b.resultado ? `<span class="badge bg-primary">${VetUI.escapeHtml(b.resultado)}</span>` : ""}
+        ${b.promesa_fecha ? `<span class="text-warning fw-semibold ms-1">Promesa: ${b.promesa_fecha} (${VetUI.fmtMonto(b.promesa_monto)})</span>` : ""}
+        <div class="text-muted">${VetUI.escapeHtml(b.observaciones || "")}</div>
+    </div>`).join("") || '<div class="text-muted small">Sin movimientos en bitácora.</div>';
 
     document.getElementById("detalle-cpc-contenido").innerHTML = `
         <div class="row g-3">
@@ -244,11 +267,21 @@ async function abrirDetalleCpc(cid) {
                             </select>
                         </div>
                         <div class="col-12">
+                            <label class="form-label small">Clasificación de cliente</label>
+                            <select id="det-tipo-cliente" class="form-select form-select-sm" onchange="cambiarTipoClienteCpc(${c.id}, this.value)">
+                                <option value="normal" ${!c.es_institucional && !c.es_colaborador ? "selected" : ""}>Cliente normal</option>
+                                <option value="institucional" ${c.es_institucional ? "selected" : ""}>Institucional</option>
+                                <option value="colaborador" ${c.es_colaborador ? "selected" : ""}>Colaborador</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
                             <label class="form-label small">Notas internas</label>
                             <input type="text" id="det-notas" value="${VetUI.escapeHtml(c.notas_internas || "")}" class="form-control form-control-sm">
                         </div>
-                        <div class="col-12 d-flex justify-content-between mt-2">
-                            ${cpcRol === "admin" ? `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleInstitucionalCpc(${c.id}, ${c.es_institucional ? 0 : 1})">${c.es_institucional ? "Quitar institucional" : "Marcar institucional"}</button>` : "<span></span>"}
+                        <div class="col-12 d-flex justify-content-between align-items-center gap-2 mt-2">
+                            ${(c.es_institucional || c.es_colaborador)
+                                ? `<button type="button" class="btn btn-sm btn-outline-success" onclick="enviarEstadoCuentaCpc(${c.id}, this)"><i class="ti ti-brand-whatsapp me-1"></i>Estado de cuenta</button>`
+                                : "<span></span>"}
                             <button type="button" class="btn btn-sm btn-outline-primary" onclick="guardarEstadoCpc(${c.id})">Guardar cambios</button>
                         </div>
                     </div>
@@ -258,6 +291,7 @@ async function abrirDetalleCpc(cid) {
                     <div class="fw-bold small mb-2">Registrar respuesta en bitácora</div>
                     <form onsubmit="guardarBitacoraCpc(event, ${c.id})" class="row g-2">
                         <div class="col-6">
+                            <label class="form-label small fw-bold">Medio de contacto</label>
                             <select name="tipo_contacto" class="form-select form-select-sm">
                                 <option value="llamada">Llamada</option>
                                 <option value="whatsapp">WhatsApp</option>
@@ -266,6 +300,7 @@ async function abrirDetalleCpc(cid) {
                             </select>
                         </div>
                         <div class="col-6">
+                            <label class="form-label small fw-bold">Resultado del contacto</label>
                             <select name="resultado" class="form-select form-select-sm">
                                 <option value="contestado">Contestado</option>
                                 <option value="sin_respuesta">Sin respuesta</option>
@@ -275,9 +310,9 @@ async function abrirDetalleCpc(cid) {
                                 <option value="disputa">Disputa</option>
                             </select>
                         </div>
-                        <div class="col-6"><input type="date" name="promesa_fecha" class="form-control form-control-sm" title="Fecha promesa"></div>
-                        <div class="col-6"><input type="number" step="0.01" name="promesa_monto" placeholder="Monto promesa" class="form-control form-control-sm"></div>
-                        <div class="col-12"><input type="text" name="observaciones" placeholder="Respuesta o detalle de recepción..." class="form-control form-control-sm"></div>
+                        <div class="col-6"><label class="form-label small">Fecha promesa (opcional)</label><input type="date" name="promesa_fecha" class="form-control form-control-sm" title="Fecha promesa"></div>
+                        <div class="col-6"><label class="form-label small">Monto promesa (opcional)</label><input type="text" inputmode="decimal" name="promesa_monto" placeholder="Monto promesa" class="form-control form-control-sm"></div>
+                        <div class="col-12"><label class="form-label small">Observaciones (opcional)</label><input type="text" name="observaciones" placeholder="Respuesta o detalle de recepción..." class="form-control form-control-sm"></div>
                         <div class="col-12 text-end"><button type="submit" class="btn btn-sm btn-outline-success">Agregar entrada</button></div>
                     </form>
                 </div>
@@ -348,12 +383,59 @@ async function guardarBitacoraCpc(e, cid) {
 
 document.getElementById("form-importar-cpc").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const btn = document.getElementById("btn-submit-importar");
+    const fd = new FormData(e.target);
+
     try {
-        const res = await VetUI.api(`/cuentas_por_cobrar/importar?rol=${cpcRol}`, { method: "POST", body: new FormData(e.target) }, document.getElementById("btn-submit-importar"));
+        const res = await VetUI.api("/cuentas_por_cobrar/importar", {
+            method: "POST",
+            body: fd,
+        }, btn);
+        if (!res) return;
+
         VetUI.cerrarModal("modal-importar-cpc");
-        VetUI.toast(`Importado: ${res.clientes_nuevos} nuevos, ${res.clientes_actualizados} actualizados`, "ok", 4500);
-        cargarCpc();
-    } catch (err) { VetUI.toast(err.message, "error"); }
+        e.target.reset();
+
+        const sucsTxt = (res.sucursales || []).join(", ").toUpperCase() || "QVET";
+        const convSaldados = res.convenios_saldados_qvet || [];
+        const hayAviso = res.sin_sucursal > 0 || convSaldados.length > 0;
+
+        VetUI.toast(
+            `Importación (${sucsTxt}): ${res.clientes_nuevos} nuevos, ${res.clientes_actualizados} actualizados`,
+            "ok",
+            3000
+        );
+
+        const contAlerta = document.getElementById("alerta-importacion-cpc");
+        if (hayAviso && contAlerta) {
+            const partes = [];
+            if (convSaldados.length > 0) {
+                partes.push(
+                    `<strong>Convenios con albarán saldado en QVET (revisar y liquidar en Convenios):</strong> ${VetUI.escapeHtml(convSaldados.join(" | "))}`
+                );
+            }
+            if (res.sin_sucursal > 0) {
+                partes.push(
+                    `<strong>Filas descartadas:</strong> ${res.sin_sucursal} registros omitidos por no tener sucursal en la columna CLÍNICA.`
+                );
+            }
+
+            contAlerta.innerHTML = `
+                <div class="alert alert-warning d-flex justify-content-between align-items-start gap-2 py-2 px-3 mb-0 shadow-sm">
+                    <div class="d-flex align-items-start gap-2 small">
+                        <i class="ti ti-alert-triangle mt-1 text-warning"></i>
+                        <div>${partes.join("<br>")}</div>
+                    </div>
+                    <button type="button" class="btn-close btn-sm" aria-label="Cerrar" onclick="document.getElementById('alerta-importacion-cpc').innerHTML = ''"></button>
+                </div>`;
+        } else if (contAlerta) {
+            contAlerta.innerHTML = "";
+        }
+
+        await cargarCpc();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
 });
 
 async function reverificarConveniosCpc() {
@@ -368,6 +450,109 @@ async function limpiarBasuraCpc() {
     const res = await VetUI.api("/cuentas_por_cobrar/limpiar-basura", { method: "POST" });
     VetUI.toast(`Limpieza lista: ${res.total} registros eliminados`, "ok");
     cargarCpc();
+}
+
+async function cambiarTipoClienteCpc(cid, tipo) {
+    try {
+        await VetUI.api(`/cuentas_por_cobrar/${cid}/tipo-cliente`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tipo }),
+        });
+        VetUI.toast(`Clasificación actualizada a ${tipo}`, "ok", 1800);
+        await cargarCpc();
+        await abrirDetalleCpc(cid);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+let ecTelefonoActualCpc = "";
+let ecClienteIdActualCpc = null;
+
+function abrirModalFlotanteEc() {
+    const el = document.getElementById("modal-editar-ec-cpc");
+    if (!el) return;
+
+    VetUI.abrirModal("modal-editar-ec-cpc");
+
+    el.style.zIndex = "1065";
+    el.style.position = "fixed";
+    el.style.inset = "0";
+
+    const caja = el.querySelector(".modal-content, .vet-modal, .card");
+    if (caja) {
+        caja.style.backgroundColor = "#ffffff";
+        caja.style.boxShadow = "0 20px 45px rgba(0, 0, 0, 0.35)";
+        caja.style.overflow = "hidden";
+    }
+}
+
+function cerrarModalEstadoCuentaCpc() {
+    VetUI.cerrarModal("modal-editar-ec-cpc");
+    if (document.getElementById("modal-detalle-cpc")?.classList.contains("show")) {
+        document.body.classList.add("modal-open");
+    }
+}
+
+async function enviarEstadoCuentaCpc(cid, btn) {
+    try {
+        const res = await VetUI.api(`/cuentas_por_cobrar/${cid}/estado-cuenta-wa`, {}, btn);
+        if (!res) return;
+
+        ecClienteIdActualCpc = cid;
+        ecTelefonoActualCpc = (res.telefono || "").replace(/\D/g, "");
+        if (ecTelefonoActualCpc.length === 10) {
+            ecTelefonoActualCpc = "52" + ecTelefonoActualCpc;
+        } else if (ecTelefonoActualCpc.length === 13 && ecTelefonoActualCpc.startsWith("521")) {
+            ecTelefonoActualCpc = "52" + ecTelefonoActualCpc.slice(3);
+        }
+
+        const tituloExp = document.getElementById("modal-detalle-cpc-titulo")?.textContent || "Cliente";
+        document.getElementById("ec-modal-destinatario").textContent = tituloExp;
+        document.getElementById("ec-modal-tel").textContent = res.telefono || "";
+        document.getElementById("txt-estado-cuenta-cpc").value = res.mensaje || "";
+
+        abrirModalFlotanteEc();
+        setTimeout(() => document.getElementById("txt-estado-cuenta-cpc")?.focus(), 150);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+async function confirmarEnvioEstadoCuentaCpc(btn) {
+    const cid = ecClienteIdActualCpc;
+    const mensaje = (document.getElementById("txt-estado-cuenta-cpc")?.value || "").trim();
+    if (!mensaje) {
+        VetUI.toast("El mensaje no puede estar vacío.", "warn");
+        return;
+    }
+    if (!ecTelefonoActualCpc || !cid) {
+        VetUI.toast("Datos del cliente no válidos.", "error");
+        return;
+    }
+
+    const waUrl = `https://wa.me/${ecTelefonoActualCpc}?text=${encodeURIComponent(mensaje)}`;
+    const win = window.open(waUrl, "_blank");
+    if (!win) {
+        window.location.href = waUrl;
+    }
+
+    try {
+        await VetUI.api(`/cuentas_por_cobrar/${cid}/whatsapp-enviado`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                plantilla: "estado_cuenta_personalizado",
+                mensaje: mensaje,
+            }),
+        }, btn);
+        cerrarModalEstadoCuentaCpc();
+        VetUI.toast("Estado de cuenta enviado y registrado en bitácora", "ok", 2200);
+        await abrirDetalleCpc(cid);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
 }
 
 cargarCpc();

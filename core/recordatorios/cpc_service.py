@@ -15,7 +15,7 @@ from core.recordatorios.sucursales import sucursal_activa
 
 def _coincide_sucursal(sucursal_cliente: str, activa_id: str, activa_nombre: str) -> bool:
     sc = normalizar_texto(sucursal_cliente or "")
-    if not sc:
+    if not sc or sc == "ambas":
         return True
     aid = normalizar_texto(activa_id or "")
     anom = normalizar_texto(activa_nombre or "")
@@ -51,11 +51,12 @@ def listar_pendientes(plantilla_clave: str = "") -> tuple[list[dict], dict]:
     try:
         rows = conn.execute(
             """SELECT * FROM cpc_clientes
-               WHERE es_institucional = 0
-                 AND es_convenio = 0
-                 AND saldo > 0
-                 AND estado IN ('pendiente', 'contactado', 'promesa_pago', 'vencido')
-               ORDER BY dias_antiguedad DESC, saldo DESC, nombre COLLATE NOCASE ASC"""
+            WHERE es_institucional = 0
+                AND es_convenio = 0
+                AND es_colaborador = 0
+                AND saldo > 0
+                AND estado IN ('pendiente', 'contactado', 'promesa_pago', 'vencido')
+            ORDER BY dias_antiguedad DESC, saldo DESC, nombre COLLATE NOCASE ASC"""
         ).fetchall()
 
         items = []
@@ -72,10 +73,11 @@ def listar_pendientes(plantilla_clave: str = "") -> tuple[list[dict], dict]:
 
             albaranes = [
                 dict(a) for a in conn.execute(
-                    "SELECT * FROM cpc_albaranes WHERE cpc_cliente_id = ? ORDER BY fecha_albaran ASC",
+                    "SELECT * FROM cpc_albaranes WHERE cpc_cliente_id = ? AND deuda > 0 ORDER BY fecha_albaran ASC",
                     (cli["id"],),
                 ).fetchall()
             ]
+
             ctx = cpc_whatsapp.construir_contexto(cli, albaranes)
 
             clave_usar = clave

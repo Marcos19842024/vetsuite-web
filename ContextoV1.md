@@ -81,6 +81,9 @@ vetsuite_web/
 │   │   ├── excel_corte.py               # Generador del Excel oficial al cerrar semana   
 │   │   └──  expr.py                      # Evaluación segura de sumas (1200+350) y totales diarios/semanales
 │   │
+│   ├── costos_servicios/
+│   │   └──  calculos.py                 # Cálculo editable de costos operativos y tarifas sugeridas para Transporte y Estética
+│   │
 │   ├── cuentas_por_cobrar/
 │   │   ├── bitacora.py                  # Seguimiento de llamadas, promesas y verificación QVET
 │   │   ├── calculos.py                  # Antigüedad en días, semáforo y normalización
@@ -143,6 +146,7 @@ vetsuite_web/
 │   ├── config_gmail.py                  # Configuración de Gmail
 │   ├── convenios.py                     # Pagarés, abonos, estados, Excel e impresión
 │   ├── corte_semanal.py                 # Captura diaria tipo Excel y cierre semanal
+│   ├── costos_servicios.py              # Router para el cálculo y edición de costos operativos de Transporte y Estética
 │   ├── cuentas_por_cobrar.py            # Cartera QVET, semáforo, cruce convenios y bitácora
 │   ├── egresos.py                       # Módulo Egresos (SAT, e.firma, ZIP, historial)
 │   ├── ingresos.py                      # Módulo Ingresos (Gmail, XML, ZIP, Excel, edición)
@@ -171,6 +175,7 @@ vetsuite_web/
 │   ├── jobs.py                          # Gestor de tareas asíncronas en segundo plano (Gmail / SAT)
 │   ├── json_store.py                    # Lectura y escritura atómica de JSON
 │   ├── rutas.py                         # Única fuente de verdad de todas las rutas del proyecto
+│   ├── supabase_client.py               # Cliente supabase
 │   ├── semanas.py                       # Control unificado de semanas ISO 8601 (abierta/cerrada) en SQLite
 │   ├── templates_shared.py              # Instancia única de Jinja2Templates y filtros globales
 │   ├── texto.py                         # Normalización de texto y clasificación de sucursales
@@ -197,6 +202,7 @@ vetsuite_web/
 │   ├── convenios_print.html
 │   ├── convenios.html
 │   ├── corte_semanal.html
+│   ├── costos_servicios.html
 │   ├── cuentas_por_cobrar.html
 │   ├── egresos_historial.html
 │   ├── egresos_rechazados.html

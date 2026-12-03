@@ -78,7 +78,6 @@
                     <th class="text-end">Total</th>
                     <th>Estado / Pago</th>
                     <th>Notas</th>
-                    <th class="text-end">Acciones</th>
                 </tr>
             </thead>
             <tbody id="tbody-servicios"></tbody>
@@ -118,8 +117,12 @@
             <input type="text" name="mascota" id="serv-mascota" class="form-control form-control-sm">
         </div>
         <div class="col-6">
-            <label class="form-label small">Recuperación</label>
-            <input type="text" name="recuperacion" id="serv-recuperacion" class="form-control form-control-sm">
+            <label class="form-label small">Con recuperación</label>
+            <select name="recuperacion" id="serv-recuperacion" class="form-select form-select-sm">
+                <option value="N/A">N/A</option>
+                <option value="No">No</option>
+                <option value="Sí">Sí</option>
+            </select>
         </div>
         <div class="col-6">
             <label class="form-label small">Fecha entrega</label>
@@ -127,7 +130,7 @@
         </div>
         <div class="col-4">
             <label class="form-label small fw-bold">Total *</label>
-            <input type="number" step="0.01" name="total" id="serv-total" required class="form-control form-control-sm">
+            <input type="text" inputmode="decimal" name="total" id="serv-total" required class="form-control form-control-sm">
         </div>
         <div class="col-4">
             <label class="form-label small">Fecha pago</label>
@@ -135,7 +138,7 @@
         </div>
         <div class="col-4">
             <label class="form-label small">Tipo pago</label>
-            <select name="tipo_pago" id="serv-tipo-pago" class="form-select form-select-sm">
+            <select name="tipo_pago" id="serv-tipo-pago" class="form-select form-select-sm" onchange="alCambiarTipoPagoServ(this.value)">
                 <option value="">Pendiente</option>
                 {% for tp in cfg.tipos_pago %}
                 <option value="{{ tp }}">{{ tp }}</option>
@@ -146,8 +149,13 @@
             <label class="form-label small">Notas</label>
             <input type="text" name="notas" id="serv-notas" class="form-control form-control-sm">
         </div>
-        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
-            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-serv">Guardar</button>
+        <div class="col-12 d-flex justify-content-between align-items-center gap-2 mt-3">
+            <button type="button" class="btn btn-sm btn-outline-danger d-none" id="btn-eliminar-serv" onclick="eliminarServicioModal()">
+                <i class="ti ti-trash me-1"></i>Eliminar
+            </button>
+            <div class="ms-auto d-flex gap-2">
+                <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-serv">Guardar</button>
+            </div>
         </div>
     </form>
 {% endcall %}
@@ -207,7 +215,7 @@ async function cargarSemana(anio = null, semana = null) {
     badgeEst.textContent = state.cerrada ? "Cerrada" : "Abierta";
     badgeEst.className = `badge ${state.cerrada ? "bg-secondary" : "bg-success"}`;
 
-    document.getElementById("btn-nuevo").disabled = state.cerrada;
+    document.getElementById("btn-nuevo").hidden = state.cerrada;
     document.getElementById("menu-cerrar-sem").classList.toggle("d-none", state.cerrada);
     document.getElementById("menu-reabrir-sem").classList.toggle("d-none", !state.cerrada);
 
@@ -235,7 +243,7 @@ function renderizarTabla() {
     const tbody = document.getElementById("tbody-servicios");
 
     const filtradas = state.filas.filter((r) => {
-        const pagado = Boolean((r.fecha_pago || "").trim());
+        const pagado = Boolean((r.fecha_pago || "").trim() && (r.tipo_pago || "").trim());
         if (fConc && r.concepto !== fConc) return false;
         if (fEst === "pendiente" && pagado) return false;
         if (fEst === "pagado" && !pagado) return false;
@@ -244,35 +252,64 @@ function renderizarTabla() {
     });
 
     if (!filtradas.length) {
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">Sin registros en esta semana.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">Sin registros en esta semana.</td></tr>';
         return;
     }
 
     tbody.innerHTML = filtradas.map((r) => {
-        const pagado = Boolean((r.fecha_pago || "").trim());
+        const pagado = Boolean((r.fecha_pago || "").trim() && (r.tipo_pago || "").trim());
         const estadoHtml = pagado
-            ? `<span class="badge bg-success">${VetUI.escapeHtml(r.tipo_pago || "Pagado")} · ${r.fecha_pago}</span>`
+            ? `<span class="badge bg-success">${VetUI.escapeHtml(r.tipo_pago)} · ${r.fecha_pago}</span>`
             : `<span class="badge bg-danger">Pendiente</span>`;
 
-        const acciones = state.cerrada
-            ? '<span class="text-muted small">Bloqueada</span>'
-            : `${!pagado ? `<button class="btn btn-sm btn-outline-success" title="Marcar pagado" onclick="abrirPagar(${r.id})"><i class="ti ti-check"></i></button> ` : ""}
-               <button class="btn btn-sm btn-outline-primary" title="Editar" onclick='abrirModalServicio(${JSON.stringify(r)})'><i class="ti ti-edit"></i></button>
-               <button class="btn btn-sm btn-outline-danger" title="Eliminar" onclick="eliminarServicio(${r.id})"><i class="ti ti-trash"></i></button>`;
+        const recTxt = (r.recuperacion || "N/A").trim();
+        let recHtml = '<span class="text-muted">N/A</span>';
+        if (recTxt.toLowerCase().startsWith("s")) {
+            recHtml = '<span class="badge bg-info-lt text-info">Sí</span>';
+        } else if (recTxt.toLowerCase() === "no") {
+            recHtml = '<span class="text-muted">No</span>';
+        }
 
-        return `<tr>
+        return `<tr data-id="${r.id}" style="cursor: pointer;" title="Doble clic para editar">
             <td class="text-nowrap">${r.fecha}</td>
             <td class="fw-semibold">${VetUI.escapeHtml(r.concepto)}</td>
             <td>${VetUI.escapeHtml(r.cliente)}</td>
             <td>${VetUI.escapeHtml(r.mascota || "—")}</td>
-            <td class="small">${VetUI.escapeHtml(r.recuperacion || "")}</td>
-            <td class="text-nowrap small">${r.fecha_entrega || ""}</td>
+            <td class="small">${recHtml}</td>
+            <td class="text-nowrap small">${r.fecha_entrega || "—"}</td>
             <td class="monto fw-semibold">${VetUI.fmtMonto(r.total)}</td>
             <td>${estadoHtml}</td>
             <td class="small text-muted">${VetUI.escapeHtml(r.notas || "")}</td>
-            <td class="text-end text-nowrap">${acciones}</td>
         </tr>`;
     }).join("");
+}
+
+const tbodyServEl = document.getElementById("tbody-servicios");
+tbodyServEl.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr) return;
+    tbodyServEl.querySelectorAll("tr.table-primary").forEach((r) => r.classList.remove("table-primary"));
+    tr.classList.add("table-primary");
+});
+tbodyServEl.addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr) return;
+    if (state.cerrada) {
+        VetUI.toast("La semana está cerrada. Reábrela desde ...más para editar.", "warn");
+        return;
+    }
+    const id = parseInt(tr.dataset.id, 10);
+    const reg = state.filas.find((x) => x.id === id);
+    if (reg) abrirModalServicio(reg);
+});
+
+function alCambiarTipoPagoServ(val) {
+    const inpFechaPago = document.getElementById("serv-fecha-pago");
+    if (!val) {
+        inpFechaPago.value = "";
+    } else if (!inpFechaPago.value) {
+        inpFechaPago.value = new Date().toISOString().slice(0, 10);
+    }
 }
 
 function abrirModalServicio(reg = null) {
@@ -281,39 +318,66 @@ function abrirModalServicio(reg = null) {
     if (reg) document.getElementById("serv-concepto").value = reg.concepto;
     document.getElementById("serv-cliente").value = reg ? reg.cliente : "";
     document.getElementById("serv-mascota").value = reg ? reg.mascota : "";
-    document.getElementById("serv-recuperacion").value = reg ? reg.recuperacion : "";
-    document.getElementById("serv-fecha-entrega").value = reg ? reg.fecha_entrega : "";
+
+    const rawRec = (reg && reg.recuperacion ? reg.recuperacion.trim() : "");
+    let recVal = "N/A";
+    if (rawRec.toLowerCase().startsWith("s")) recVal = "Sí";
+    else if (rawRec.toLowerCase() === "no") recVal = "No";
+    
+    document.getElementById("serv-recuperacion").value = recVal;
+    document.getElementById("serv-fecha-entrega").value = reg ? (reg.fecha_entrega || "") : "";
     document.getElementById("serv-total").value = reg ? reg.total : "";
-    document.getElementById("serv-fecha-pago").value = reg ? reg.fecha_pago : "";
-    document.getElementById("serv-tipo-pago").value = reg ? reg.tipo_pago : "";
-    document.getElementById("serv-notas").value = reg ? reg.notas : "";
+    document.getElementById("serv-fecha-pago").value = reg ? (reg.fecha_pago || "") : "";
+    document.getElementById("serv-tipo-pago").value = reg ? (reg.tipo_pago || "") : "";
+    document.getElementById("serv-notas").value = reg ? (reg.notas || "") : "";
+
+    const btnDel = document.getElementById("btn-eliminar-serv");
+    if (btnDel) btnDel.classList.toggle("d-none", !reg || !reg.id);
+
     VetUI.abrirModal("modal-servicio");
 }
 
-function abrirPagar(id) {
-    document.getElementById("pagar-serv-id").value = id;
-    document.getElementById("pagar-serv-fecha").value = new Date().toISOString().slice(0, 10);
-    VetUI.abrirModal("modal-pagar-serv");
+async function eliminarServicioModal() {
+    const id = parseInt(document.getElementById("serv-id").value, 10);
+    if (!id || !confirm("¿Eliminar este registro de servicio externo?")) return;
+    const fd = new FormData();
+    fd.append("id", id);
+    try {
+        await VetUI.api("/servicios_externos/eliminar", { method: "POST", body: fd });
+        VetUI.cerrarModal("modal-servicio");
+        VetUI.toast("Registro eliminado", "ok");
+        await cargarSemana(state.anio, state.semana);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
 }
 
 document.getElementById("form-servicio").addEventListener("submit", async (e) => {
     e.preventDefault();
-    try {
-        await VetUI.api("/servicios_externos/actualizar", { method: "POST", body: new FormData(e.target) }, document.getElementById("btn-guardar-serv"));
-        VetUI.cerrarModal("modal-servicio");
-        VetUI.toast("Registro guardado", "ok");
-        cargarSemana(state.anio, state.semana);
-    } catch (err) { VetUI.toast(err.message, "error"); }
-});
+    const fechaPago = document.getElementById("serv-fecha-pago").value.trim();
+    const tipoPago = document.getElementById("serv-tipo-pago").value.trim();
 
-document.getElementById("form-pagar-serv").addEventListener("submit", async (e) => {
-    e.preventDefault();
+    if (fechaPago && !tipoPago) {
+        VetUI.toast("Selecciona el Tipo de pago para registrar el pago.", "warn");
+        return;
+    }
+    if (tipoPago && !fechaPago) {
+        VetUI.toast("Indica la Fecha de pago para registrar el pago.", "warn");
+        return;
+    }
+
+    const btn = document.getElementById("btn-guardar-serv");
+    const fd = new FormData(e.target);
+    fd.set("total", String(parseFloat(String(fd.get("total") || "0").replace(/,/g, "")) || 0));
+
     try {
-        await VetUI.api("/servicios_externos/marcar-pagado", { method: "POST", body: new FormData(e.target) });
-        VetUI.cerrarModal("modal-pagar-serv");
-        VetUI.toast("Pago registrado", "ok");
-        cargarSemana(state.anio, state.semana);
-    } catch (err) { VetUI.toast(err.message, "error"); }
+        await VetUI.api("/servicios_externos/actualizar", { method: "POST", body: fd }, btn);
+        VetUI.cerrarModal("modal-servicio");
+        VetUI.toast("Servicio guardado", "ok");
+        await cargarSemana(state.anio, state.semana);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
 });
 
 document.getElementById("form-concepto").addEventListener("submit", async (e) => {

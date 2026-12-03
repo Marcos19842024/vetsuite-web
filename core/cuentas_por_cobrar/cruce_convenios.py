@@ -34,6 +34,8 @@ def _aplicar_cruce(conn: sqlite3.Connection, cpc_cliente_id: int, conv: dict | N
                SET es_convenio = 1,
                    convenio_folio = ?,
                    estado = CASE
+                       WHEN es_institucional = 1 THEN 'institucional'
+                       WHEN es_colaborador = 1 THEN 'colaborador'
                        WHEN estado IN ('pagado', 'cancelado', 'disputa') THEN estado
                        ELSE 'convenio'
                    END
@@ -45,7 +47,12 @@ def _aplicar_cruce(conn: sqlite3.Connection, cpc_cliente_id: int, conv: dict | N
             """UPDATE cpc_clientes
                SET es_convenio = 0,
                    convenio_folio = '',
-                   estado = CASE WHEN estado = 'convenio' THEN 'pendiente' ELSE estado END
+                   estado = CASE
+                       WHEN es_institucional = 1 THEN 'institucional'
+                       WHEN es_colaborador = 1 THEN 'colaborador'
+                       WHEN estado = 'convenio' THEN 'pendiente'
+                       ELSE estado
+                   END
                WHERE id = ?""",
             (cpc_cliente_id,),
         )
@@ -53,10 +60,10 @@ def _aplicar_cruce(conn: sqlite3.Connection, cpc_cliente_id: int, conv: dict | N
 
 def cruzar_cliente(conn: sqlite3.Connection, cpc_cliente_id: int) -> dict | None:
     row = conn.execute(
-        "SELECT id, nombre, es_institucional FROM cpc_clientes WHERE id = ?",
+        "SELECT id, nombre FROM cpc_clientes WHERE id = ?",
         (cpc_cliente_id,),
     ).fetchone()
-    if not row or row["es_institucional"]:
+    if not row:
         return None
 
     conv = buscar_convenio_activo(conn, row["nombre"])
@@ -66,9 +73,7 @@ def cruzar_cliente(conn: sqlite3.Connection, cpc_cliente_id: int) -> dict | None
 
 def cruzar_todos(conn: sqlite3.Connection) -> dict:
     mapa_conv = _mapa_convenios_activos(conn)
-    rows = conn.execute(
-        "SELECT id, nombre, es_convenio FROM cpc_clientes WHERE es_institucional = 0"
-    ).fetchall()
+    rows = conn.execute("SELECT id, nombre, es_convenio FROM cpc_clientes").fetchall()
 
     marcados = desmarcados = 0
     for r in rows:

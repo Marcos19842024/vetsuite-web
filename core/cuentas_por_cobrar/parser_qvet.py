@@ -62,6 +62,15 @@ def _safe_str(v: Any) -> str:
     return s
 
 
+def normalizar_sucursal_cpc(valor: Any) -> str:
+    s = _safe_str(valor).lower()
+    if "prado" in s or "animalia" in s:
+        return "prado"
+    if "baalak" in s or "central" in s:
+        return "baalak"
+    return ""
+
+
 def _to_float(v: Any) -> float:
     if v is None or v == "":
         return 0.0
@@ -94,13 +103,14 @@ def _detectar_encabezado(ws) -> tuple[int, dict[str, int]]:
                 clave = COLUMNAS.get(h)
                 if clave:
                     indices[clave] = j
-            requeridas = {"idcliente_qvet", "codigo_albaran", "deuda", "total_importe"}
+            requeridas = {"idcliente_qvet", "codigo_albaran", "deuda", "total_importe", "sucursal"}
             if requeridas.issubset(indices.keys()):
                 return i, indices
     raise ValueError(
-        "No se encontró encabezado con IDCLIENTE y CODIGO ALBARAN. "
+        "No se encontró encabezado con IDCLIENTE, CODIGO ALBARAN y CLÍNICA. "
         "¿Es el Excel de QVET correcto?"
     )
+
 
 
 def parsear_excel_qvet(ruta_xlsx: str | Path) -> dict:
@@ -113,11 +123,14 @@ def parsear_excel_qvet(ruta_xlsx: str | Path) -> dict:
 
         clientes: dict[str, dict] = {}
         omitidos = 0
+        sin_sucursal = 0
+        sucursales_detectadas: set[str] = set()
         filas_leidas = 0
         total_importe = 0.0
         total_cobrado = 0.0
         total_deuda = 0.0
 
+        assert ws is not None
         for fila in ws.iter_rows(min_row=fila_enc + 2, values_only=True):
             if not fila:
                 continue
@@ -135,16 +148,24 @@ def parsear_excel_qvet(ruta_xlsx: str | Path) -> dict:
                 omitidos += 1
                 continue
 
+            sucursal = normalizar_sucursal_cpc(get("sucursal"))
+            if not sucursal:
+                omitidos += 1
+                sin_sucursal += 1
+                continue
+
+            sucursales_detectadas.add(sucursal)
+
             nombre = _safe_str(get("cliente_nombre")) or f"Cliente {idcliente}"
             institucional = es_institucional(nombre)
 
             telefono = normalizar_telefono(_safe_str(get("telefono")))
             email    = _safe_str(get("email"))
-            sucursal = _safe_str(get("sucursal"))
 
             alb = {
                 "codigo_albaran":  codigo_albaran,
                 "num_albaran":     _safe_str(get("num_albaran")),
+                "sucursal":        sucursal,
                 "idmascota_qvet":  _safe_str(get("idmascota_qvet")),
                 "paciente":        _safe_str(get("paciente")),
                 "nhc":             _safe_str(get("nhc")),
@@ -186,8 +207,10 @@ def parsear_excel_qvet(ruta_xlsx: str | Path) -> dict:
                     cliente["telefono"] = telefono
                 if not cliente["email"] and email:
                     cliente["email"] = email
-                if not cliente["sucursal"] and sucursal:
+                if not cliente["sucursal"]:
                     cliente["sucursal"] = sucursal
+                elif sucursal and cliente["sucursal"] != sucursal:
+                    cliente["sucursal"] = "ambas"
 
             cliente["albaranes"].append(alb)
             cliente["monto_total"]   += alb["total_importe"]
@@ -200,6 +223,8 @@ def parsear_excel_qvet(ruta_xlsx: str | Path) -> dict:
         return {
             "clientes": list(clientes.values()),
             "omitidos": omitidos,
+            "sin_sucursal": sin_sucursal,
+            "sucursales": sorted(sucursales_detectadas),
             "total_importe": round(total_importe, 2),
             "total_cobrado": round(total_cobrado, 2),
             "total_deuda":   round(total_deuda, 2),

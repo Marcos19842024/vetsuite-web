@@ -229,7 +229,11 @@
                     <td class="small text-muted" style="max-width: 340px; white-space: pre-line;">{{ c.mensaje_completo }}</td>
                     <td><span class="badge {{ 'bg-success' if c.enviado else 'bg-warning' }}">{{ 'Enviado' if c.enviado else 'Pendiente' }}</span></td>
                     <td class="text-end text-nowrap" onclick="event.stopPropagation()">
-                        <button class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoCpcRec({{ c.id }}, {{ 'false' if c.enviado else 'true' }})">
+                        <button type="button" class="btn btn-sm btn-outline-primary" title="Registrar respuesta en bitácora"
+                            onclick='abrirBitacoraCpcDesdeRec({{ c.id }}, {{ c.nombre | tojson }})'>
+                            <i class="ti ti-notes"></i> Bitácora
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleEnviadoCpcRec({{ c.id }}, {{ 'false' if c.enviado else 'true' }})">
                             {{ 'Desmarcar' if c.enviado else 'Marcar' }}
                         </button>
                     </td>
@@ -271,14 +275,23 @@
 </div>
 
 {% call ui.modal("modal-importar-rec", "Importar Excel de Recordatorios", "sm") %}
-    <form method="post" action="/recordatorios/importar" enctype="multipart/form-data" class="row g-2">
+    <form id="form-importar-rec" class="row g-2">
         <div class="col-12">
-            <label class="form-label small fw-bold">Archivo Excel (.xlsx / .xls) *</label>
-            <input type="file" name="archivo" accept=".xlsx,.xls" required class="form-control form-control-sm">
-            <div class="form-text small">Detecta automáticamente si es Citas, Vacunas o Clientes Libres.</div>
+            <label class="form-label small fw-bold">Archivo(s) Excel (.xlsx / .xls) *</label>
+            <input type="file" id="input-files-rec" name="files" accept=".xlsx,.xls" multiple required class="form-control form-control-sm">
+            <div class="form-text small">
+                Detecta automáticamente <strong>Citas</strong>, <strong>Vacunas</strong> o <strong>Clientes Libres</strong>.
+            </div>
+            <div class="alert alert-warning d-flex align-items-start gap-2 py-2 px-2 mt-2 mb-0 small">
+                <i class="ti ti-info-circle mt-1"></i>
+                <div>
+                    Si es una lista de <strong>Cuentas por Cobrar (QVET)</strong>, impórtala directamente desde el módulo <strong>Cuentas por Cobrar</strong>.
+                </div>
+            </div>
+
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 mt-3">
-            <button type="submit" class="btn btn-sm btn-outline-primary">Importar</button>
+            <button type="submit" id="btn-submit-importar-rec" class="btn btn-sm btn-outline-primary">Importar</button>
         </div>
     </form>
 {% endcall %}
@@ -300,6 +313,50 @@
         <div class="col-12 d-flex justify-content-end gap-2">
             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="limpiarFormPlantilla()">Limpiar</button>
             <button type="submit" class="btn btn-sm btn-primary">Guardar plantilla</button>
+        </div>
+    </form>
+{% endcall %}
+
+{% call ui.modal("modal-bitacora-cpc-rec", "Registrar respuesta — Cuentas por Cobrar", "md") %}
+    <form id="form-bitacora-cpc-rec" class="row g-2">
+        <input type="hidden" id="rec-bit-cid" value="">
+        <div class="col-12">
+            <div class="small text-muted">Cliente: <strong class="text-dark" id="rec-bit-cliente">—</strong></div>
+        </div>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Medio de contacto</label>
+            <select id="rec-bit-tipo" class="form-select form-select-sm">
+                <option value="whatsapp" selected>WhatsApp</option>
+                <option value="llamada">Llamada</option>
+                <option value="visita">Visita</option>
+                <option value="email">Email</option>
+            </select>
+        </div>
+        <div class="col-6">
+            <label class="form-label small fw-bold">Resultado del contacto</label>
+            <select id="rec-bit-resultado" class="form-select form-select-sm">
+                <option value="contestado">Contestado</option>
+                <option value="sin_respuesta">Sin respuesta</option>
+                <option value="buzon">Buzón</option>
+                <option value="promesa_pago">Promesa de pago</option>
+                <option value="pago_realizado">Pago realizado</option>
+                <option value="disputa">Disputa</option>
+            </select>
+        </div>
+        <div class="col-6">
+            <label class="form-label small">Fecha promesa (opcional)</label>
+            <input type="date" id="rec-bit-promesa-fecha" class="form-control form-control-sm">
+        </div>
+        <div class="col-6">
+            <label class="form-label small">Monto promesa (opcional)</label>
+            <input type="number" step="0.01" id="rec-bit-promesa-monto" placeholder="0.00" class="form-control form-control-sm">
+        </div>
+        <div class="col-12">
+            <label class="form-label small fw-bold">Observaciones / respuesta del cliente</label>
+            <textarea id="rec-bit-obs" rows="2" placeholder="Ej. Confirma que pasa a pagar el viernes por la tarde..." class="form-control form-control-sm"></textarea>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" id="btn-guardar-bit-rec" class="btn btn-sm btn-outline-success">Guardar en bitácora</button>
         </div>
     </form>
 {% endcall %}
@@ -347,6 +404,8 @@ async function enviarSeleccionadoRec(btn) {
     const tipo = objetivo.dataset.tipo;
     const idx = objetivo.dataset.idx;
 
+    const win = window.open("", "_blank");
+
     try {
         let urlGet = "";
         let urlMarcar = "";
@@ -367,14 +426,24 @@ async function enviarSeleccionadoRec(btn) {
         }
 
         const res = await VetUI.api(urlGet, {}, btn);
-        if (!res) return;
+        if (!res || !res.url) {
+            if (win) win.close();
+            VetUI.toast("No se pudo generar el enlace de WhatsApp.", "error");
+            return;
+        }
 
-        window.open(res.url, "_blank");
+        if (win) {
+            win.location.href = res.url;
+        } else {
+            window.location.href = res.url;
+        }
+
         await VetUI.api(urlMarcar, { method: "POST" });
 
         VetUI.toast("WhatsApp abierto", "ok", 1800);
         setTimeout(() => location.reload(), 900);
     } catch (err) {
+        if (win) win.close();
         VetUI.toast(err.message, "error");
     }
 }
@@ -394,7 +463,45 @@ function cambiarPlantillaCpc(clave) {
     window.location.href = url.toString();
 }
 
-// Al final del <script>, en lugar de solo filtrarRec():
+function abrirBitacoraCpcDesdeRec(cid, nombre) {
+    document.getElementById("rec-bit-cid").value = cid;
+    document.getElementById("rec-bit-cliente").textContent = nombre;
+    document.getElementById("rec-bit-tipo").value = "whatsapp";
+    document.getElementById("rec-bit-resultado").value = "contestado";
+    document.getElementById("rec-bit-promesa-fecha").value = "";
+    document.getElementById("rec-bit-promesa-monto").value = "";
+    document.getElementById("rec-bit-obs").value = "";
+    VetUI.abrirModal("modal-bitacora-cpc-rec");
+}
+
+document.getElementById("form-bitacora-cpc-rec").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cid = document.getElementById("rec-bit-cid").value;
+    const btn = document.getElementById("btn-guardar-bit-rec");
+    if (!cid) return;
+
+    const payload = {
+        tipo_contacto: document.getElementById("rec-bit-tipo").value,
+        resultado: document.getElementById("rec-bit-resultado").value,
+        promesa_fecha: document.getElementById("rec-bit-promesa-fecha").value,
+        promesa_monto: document.getElementById("rec-bit-promesa-monto").value || 0,
+        observaciones: document.getElementById("rec-bit-obs").value.trim(),
+        usuario: "recepción",
+    };
+
+    try {
+        await VetUI.api(`/cuentas_por_cobrar/${cid}/bitacora`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+        }, btn);
+        VetUI.cerrarModal("modal-bitacora-cpc-rec");
+        VetUI.toast("Respuesta registrada en bitácora de CxC", "ok", 2200);
+        setTimeout(() => location.reload(), 900);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+});
+
 const tabGuardadaRec = sessionStorage.getItem("rec_tab_activa");
 if (tabGuardadaRec && document.getElementById(`panel-${tabGuardadaRec}`)) {
     const btnTab = document.querySelector(`#tabs-rec .nav-link[data-tab="${tabGuardadaRec}"]`);
@@ -452,15 +559,10 @@ async function cargarSelectPlantillasLibres() {
     const res = await VetUI.api("/recordatorios/plantillas");
     const sel = document.getElementById("select-plantilla-libre");
     const actual = sel.value;
-    sel.innerHTML = (res.plantillas || []).map((p) =>
+    const lista = res.items || [];
+    sel.innerHTML = lista.map((p) =>
         `<option value="${p.id}" ${String(p.id) === String(actual) ? "selected" : ""}>${VetUI.escapeHtml(p.nombre)}</option>`
-    ).join("");
-}
-
-function cambiarPlantillaLibre(id) {
-    const url = new URL(window.location.href);
-    url.searchParams.set("plantilla_id", id);
-    window.location.href = url.toString();
+    ).join("") || '<option value="0">Sin plantilla</option>';
 }
 
 async function abrirModalPlantillas() {
@@ -468,17 +570,61 @@ async function abrirModalPlantillas() {
     VetUI.abrirModal("modal-plantillas-rec");
     const res = await VetUI.api("/recordatorios/plantillas");
     const cont = document.getElementById("lista-plantillas-libres");
-    cont.innerHTML = (res.plantillas || []).map((p) => `
+    const lista = res.items || [];
+    cont.innerHTML = lista.map((p) => `
         <div class="d-flex justify-content-between align-items-start border rounded p-2 mb-1 small">
             <div>
                 <div class="fw-bold">${VetUI.escapeHtml(p.nombre)}</div>
-                <div class="text-muted">${VetUI.escapeHtml(p.cuerpo)}</div>
+                <div class="text-muted" style="white-space: pre-line;">${VetUI.escapeHtml(p.cuerpo)}</div>
             </div>
-            <div class="d-flex gap-1">
-                <button class="btn btn-sm btn-outline-primary" onclick='editarPlantillaRec(${JSON.stringify(p)})'><i class="ti ti-edit"></i></button>
-                <button class="btn btn-sm btn-outline-danger" onclick="eliminarPlantillaRec(${p.id})"><i class="ti ti-trash"></i></button>
+            <div class="d-flex gap-1 flex-shrink-0 ms-2">
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick='editarPlantillaRec(${JSON.stringify(p)})'><i class="ti ti-edit"></i></button>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="eliminarPlantillaRec(${p.id})"><i class="ti ti-trash"></i></button>
             </div>
         </div>`).join("") || '<div class="text-muted small">Sin plantillas registradas.</div>';
+}
+
+document.getElementById("form-nueva-plantilla-rec").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("pl-id").value;
+    const payload = {
+        nombre: document.getElementById("pl-nombre").value.trim(),
+        cuerpo: document.getElementById("pl-cuerpo").value.trim(),
+    };
+    const url = id ? `/recordatorios/plantillas/${id}` : "/recordatorios/plantillas";
+    const method = id ? "PUT" : "POST";
+
+    try {
+        await VetUI.api(url, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        });
+        limpiarFormPlantilla();
+        await abrirModalPlantillas();
+        await cargarSelectPlantillasLibres();
+        VetUI.toast("Plantilla guardada", "ok");
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+});
+
+async function eliminarPlantillaRec(id) {
+    if (!confirm("¿Eliminar esta plantilla?")) return;
+    try {
+        await VetUI.api(`/recordatorios/plantillas/${id}`, { method: "DELETE" });
+        await abrirModalPlantillas();
+        await cargarSelectPlantillasLibres();
+        VetUI.toast("Plantilla eliminada", "ok");
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+function cambiarPlantillaLibre(id) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("plantilla_id", id);
+    window.location.href = url.toString();
 }
 
 function editarPlantillaRec(p) {
@@ -506,11 +652,31 @@ document.getElementById("form-nueva-plantilla-rec").addEventListener("submit", a
     VetUI.toast("Plantilla guardada", "ok");
 });
 
-async function eliminarPlantillaRec(id) {
-    if (!confirm("¿Eliminar esta plantilla?")) return;
-    await VetUI.api(`/recordatorios/plantillas/${id}/eliminar`, { method: "POST" });
-    abrirModalPlantillas();
-}
+document.getElementById("form-importar-rec").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("input-files-rec");
+    const btn = document.getElementById("btn-submit-importar-rec");
+    if (!input.files.length) return;
+
+    const fd = new FormData();
+    for (const f of input.files) {
+        fd.append("files", f);
+    }
+
+    try {
+        const res = await VetUI.api("/recordatorios/importar", { method: "POST", body: fd }, btn);
+        if (!res) return;
+        VetUI.cerrarModal("modal-importar-rec");
+        const texto = (res.resumen || ["Importación completada"]).join(" · ");
+        const tieneError = texto.includes("❌") || texto.includes("⚠️");
+        VetUI.toast(texto, tieneError ? "warn" : "ok", 4500);
+        if (!tieneError) {
+            setTimeout(() => location.reload(), 1200);
+        }
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+});
 
 filtrarRec();
 </script>

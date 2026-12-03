@@ -305,6 +305,25 @@ async def libres_stats(plantilla_id: int = 0):
 # ============================================================
 # Importar Excel (unificado)
 # ============================================================
+def _es_excel_cpc_qvet(ruta_excel: str) -> bool:
+    """Detecta encabezados típicos del reporte de deuda de QVET."""
+    try:
+        from openpyxl import load_workbook
+        wb = load_workbook(ruta_excel, read_only=True, data_only=True)
+        ws = wb.active
+        if ws is None:
+            return False
+        cols_cpc = {"idcliente", "deuda", "albaran", "codigo albaran", "a cuenta"}
+        for fila in ws.iter_rows(max_row=10, values_only=True):
+            celdas = {str(c).strip().lower() for c in fila if c is not None}
+            if len(celdas & cols_cpc) >= 2:
+                wb.close()
+                return True
+        wb.close()
+    except Exception:
+        pass
+    return False
+
 
 @router.post("/importar")
 async def importar(files: list[UploadFile] = File(...), destino: str = Form("auto")):
@@ -322,6 +341,13 @@ async def importar(files: list[UploadFile] = File(...), destino: str = Form("aut
             with tempfile.NamedTemporaryFile(delete=False, suffix=Path(nombre).suffix) as tmp:
                 tmp.write(contenido)
                 tmp_path = tmp.name
+
+            if _es_excel_cpc_qvet(tmp_path):
+                resumen.append(
+                    f"⚠️ {nombre}: este archivo es una lista de Cuentas por Cobrar (QVET). "
+                    f"Debes importarlo desde el módulo Cuentas por Cobrar."
+                )
+                continue
 
             try:
                 resultado = {"citas": [], "vacunas": [], "libres": []}

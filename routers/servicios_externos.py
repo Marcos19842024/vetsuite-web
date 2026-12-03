@@ -92,8 +92,16 @@ def actualizar(
     notas: str = Form(""),
 ):
     fecha_pago = (fecha_pago or "").strip()
-    if not fecha_pago:
+    tipo_pago = (tipo_pago or "").strip()
+
+    if tipo_pago.lower() == "pendiente":
         tipo_pago = ""
+        fecha_pago = ""
+    elif fecha_pago and not tipo_pago:
+        raise HTTPException(400, "Para marcar como pagado debes seleccionar el Tipo de pago.")
+    elif tipo_pago and not fecha_pago:
+        raise HTTPException(400, "Para marcar como pagado debes indicar la Fecha de pago.")
+
 
     conn = get_conn()
     try:
@@ -125,24 +133,6 @@ def actualizar(
         conn.close()
 
     return {"ok": True, "id": id}
-
-
-@router.post("/marcar-pagado")
-def marcar_pagado(id: int = Form(...), fecha_pago: str = Form(...), tipo_pago: str = Form(...)):
-    conn = get_conn()
-    try:
-        row = conn.execute("SELECT fecha FROM servicios_externos WHERE id=?", (id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Registro no encontrado")
-        verificar_semana_abierta(conn, "servicios_semanas", row["fecha"])
-        conn.execute(
-            "UPDATE servicios_externos SET fecha_pago=?, tipo_pago=?, actualizado_en=CURRENT_TIMESTAMP WHERE id=?",
-            (fecha_pago, tipo_pago, id),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    return {"ok": True}
 
 
 @router.post("/eliminar")

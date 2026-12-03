@@ -2,8 +2,8 @@
 """Router del módulo Cuentas por Cobrar."""
 from __future__ import annotations
 from datetime import date, datetime
-
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+import re
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from core.cuentas_por_cobrar import bitacora, calculos, config as cpc_config, cruce_convenios, whatsapp as cpc_whatsapp
@@ -36,7 +36,7 @@ def _upsert_cliente(conn, cli: dict) -> tuple[int, bool]:
         raise ValueError(f"idcliente_qvet inválido: {idq!r}")
 
     row = conn.execute(
-        "SELECT id, telefono, telefono_origen, email, email_origen FROM cpc_clientes WHERE idcliente_qvet = ?",
+        "SELECT id, sucursal, telefono, telefono_origen, email, email_origen FROM cpc_clientes WHERE idcliente_qvet = ?",
         (idq,),
     ).fetchone()
 
@@ -48,6 +48,12 @@ def _upsert_cliente(conn, cli: dict) -> tuple[int, bool]:
         cid = row["id"]
         tel_final, tel_orig = _decidir_campo(cli.get("telefono", ""), row["telefono"], row["telefono_origen"])
         email_final, email_orig = _decidir_campo(cli.get("email", ""), row["email"], row["email_origen"])
+        suc_actual = (row["sucursal"] or "").strip().lower()
+        suc_nueva = (cli.get("sucursal") or "").strip().lower()
+        if suc_actual == "ambas" or (suc_actual and suc_nueva and suc_actual != suc_nueva):
+            suc_final = "ambas"
+        else:
+            suc_final = suc_nueva or suc_actual
 
         conn.execute(
             """UPDATE cpc_clientes SET
@@ -56,7 +62,7 @@ def _upsert_cliente(conn, cli: dict) -> tuple[int, bool]:
                  dias_antiguedad=?, semaforo=?, actualizado_en=?
                WHERE id=?""",
             (
-                cli["nombre"], cli.get("sucursal", ""), tel_final, tel_orig, email_final, email_orig,
+                cli["nombre"], suc_final, tel_final, tel_orig, email_final, email_orig,
                 cli["monto_total"], cli["monto_cobrado"], cli["saldo"], cli["n_albaranes"],
                 cli["fecha_mas_antigua"], dias, sem, hoy, cid,
             ),
@@ -84,22 +90,24 @@ def _upsert_cliente(conn, cli: dict) -> tuple[int, bool]:
     for alb in cli["albaranes"]:
         conn.execute(
             """INSERT INTO cpc_albaranes
-               (cpc_cliente_id, codigo_albaran, num_albaran, idmascota_qvet, paciente, nhc,
+               (cpc_cliente_id, codigo_albaran, num_albaran, sucursal, idmascota_qvet, paciente, nhc,
                 fecha_albaran, fecha_factura, numero_factura, observaciones_factura,
                 total_importe, cobrado_linea, a_cuenta, vales, deuda)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(codigo_albaran) DO UPDATE SET
                  cpc_cliente_id=excluded.cpc_cliente_id, num_albaran=excluded.num_albaran,
-                 idmascota_qvet=excluded.idmascota_qvet, paciente=excluded.paciente, nhc=excluded.nhc,
+                 sucursal=excluded.sucursal, idmascota_qvet=excluded.idmascota_qvet,
+                 paciente=excluded.paciente, nhc=excluded.nhc,
                  fecha_albaran=excluded.fecha_albaran, fecha_factura=excluded.fecha_factura,
                  numero_factura=excluded.numero_factura, observaciones_factura=excluded.observaciones_factura,
                  total_importe=excluded.total_importe, cobrado_linea=excluded.cobrado_linea,
                  a_cuenta=excluded.a_cuenta, vales=excluded.vales, deuda=excluded.deuda""",
             (
-                cid, alb["codigo_albaran"], alb["num_albaran"], alb["idmascota_qvet"],
-                alb["paciente"], alb["nhc"], alb["fecha_albaran"], alb["fecha_factura"],
-                alb["numero_factura"], alb["observaciones_factura"], alb["total_importe"],
-                alb["cobrado_linea"], alb["a_cuenta"], alb["vales"], alb["deuda"],
+                cid, alb["codigo_albaran"], alb["num_albaran"], alb.get("sucursal", ""),
+                alb["idmascota_qvet"], alb["paciente"], alb["nhc"],
+                alb["fecha_albaran"], alb["fecha_factura"], alb["numero_factura"],
+                alb["observaciones_factura"], alb["total_importe"], alb["cobrado_linea"],
+                alb["a_cuenta"], alb["vales"], alb["deuda"],
             ),
         )
 
@@ -123,18 +131,15 @@ def index(request: Request):
 
 @router.get("/datos")
 def datos(
-    estado: str = "", semaforo: str = "", prioridad: str = "",
+    sucursal: str = "", estado: str = "", semaforo: str = "", prioridad: str = "",
     desde: str = "", hasta: str = "", solo_vencidas: int = 0,
-    incluir_institucionales: int = 0, rol: str = "admin",
 ):
     conn = get_conn()
     try:
         where, params = ["1=1"], []
-        if rol != "admin":
-            where.extend(["es_institucional = 0", "es_convenio = 0"])
-        elif not incluir_institucionales:
-            where.append("es_institucional = 0")
-
+        if sucursal:
+            where.append("(LOWER(sucursal) = ? OR LOWER(sucursal) = 'ambas')")
+            params.append(sucursal.strip().lower())
         if estado:
             where.append("estado = ?")
             params.append(estado)
@@ -153,7 +158,10 @@ def datos(
         if solo_vencidas:
             where.append("saldo > 0")
 
-        rows = conn.execute(f"SELECT * FROM cpc_clientes WHERE {' AND '.join(where)} ORDER BY nombre COLLATE NOCASE ASC", params).fetchall()
+        rows = conn.execute(
+            f"SELECT * FROM cpc_clientes WHERE {' AND '.join(where)} ORDER BY nombre COLLATE NOCASE ASC",
+            params,
+        ).fetchall()
         filas = [_fila_cliente_a_dict(r) for r in rows]
         totales = {
             "n": len(filas),
@@ -214,6 +222,79 @@ def detalle(cid: int):
         conn.close()
 
 
+def _tokens_albaran(valor: str) -> set[str]:
+    """Extrae números/códigos de albarán limpios (soporta '113738', '113738, 113758', 'ALB-113738')."""
+    if not valor:
+        return set()
+    tokens = set()
+    for parte in re.split(r"[,;/\s]+", str(valor).strip()):
+        p = parte.strip().upper()
+        if not p:
+            continue
+        tokens.add(p)
+        solo_digitos = re.sub(r"\D", "", p)
+        if len(solo_digitos) >= 3:
+            tokens.add(solo_digitos.lstrip("0") or "0")
+    return tokens
+
+
+def _detectar_convenios_saldados_por_albaran(conn, sucs: list[str]) -> list[str]:
+    """
+    Revisa convenios activos ('firmado', 'impreso') que tengan número de albarán registrado
+    (en convenios.albaran o convenios_pagos.albaran) y verifica si esos albaranes ya tienen
+    deuda <= 0 en cpc_albaranes dentro de las sucursales importadas.
+    """
+    if not sucs:
+        return []
+
+    placeholders = ",".join("?" for _ in sucs)
+    rows_alb = conn.execute(
+        f"""SELECT num_albaran, codigo_albaran, deuda
+            FROM cpc_albaranes
+            WHERE LOWER(sucursal) IN ({placeholders})""",
+        [s.lower() for s in sucs],
+    ).fetchall()
+
+    deuda_por_token: dict[str, float] = {}
+    for a in rows_alb:
+        deuda = float(a["deuda"] or 0)
+        for tok in (_tokens_albaran(a["num_albaran"]) | _tokens_albaran(a["codigo_albaran"])):
+            if tok not in deuda_por_token or deuda > deuda_por_token[tok]:
+                deuda_por_token[tok] = deuda
+
+    if not deuda_por_token:
+        return []
+
+    convs = conn.execute(
+        """SELECT id, folio, propietario, albaran
+           FROM convenios
+           WHERE estado IN ('firmado', 'impreso')"""
+    ).fetchall()
+
+    avisos = []
+    for c in convs:
+        tokens_conv = _tokens_albaran(c["albaran"])
+        pagos = conn.execute(
+            "SELECT albaran FROM convenios_pagos WHERE convenio_id = ? AND albaran != ''",
+            (c["id"],),
+        ).fetchall()
+        for p in pagos:
+            tokens_conv |= _tokens_albaran(p["albaran"])
+
+        if not tokens_conv:
+            continue
+
+        presentes = [t for t in tokens_conv if t in deuda_por_token]
+        if not presentes:
+            continue
+
+        if all(deuda_por_token[t] <= 0.01 for t in presentes):
+            albs_txt = ", ".join(sorted(presentes))
+            avisos.append(f"{c['folio']} — {c['propietario']} (Albarán {albs_txt})")
+
+    return avisos
+
+
 @router.post("/importar")
 async def importar(archivo: UploadFile = File(...), rol: str = "admin"):
     if rol != "admin":
@@ -232,6 +313,12 @@ async def importar(archivo: UploadFile = File(...), rol: str = "admin"):
         raise HTTPException(400, str(e))
     finally:
         destino.unlink(missing_ok=True)
+
+    if not parsed["clientes"] and parsed.get("sin_sucursal", 0) > 0:
+        raise HTTPException(
+            400,
+            f"Se descartaron {parsed['sin_sucursal']} filas porque no tienen sucursal (Baalak o Prado) en la columna CLÍNICA.",
+        )
 
     conn = get_conn()
     try:
@@ -257,23 +344,54 @@ async def importar(archivo: UploadFile = File(...), rol: str = "admin"):
                     alb_nuevos += 1
                 codigos_vistos.add(alb["codigo_albaran"])
 
-        for r in conn.execute("SELECT id, codigo_albaran FROM cpc_albaranes WHERE deuda > 0").fetchall():
-            if r["codigo_albaran"] not in codigos_vistos:
-                conn.execute("UPDATE cpc_albaranes SET deuda = 0, cobrado_linea = total_importe WHERE id = ?", (r["id"],))
+        sucs = parsed.get("sucursales") or []
+        if sucs:
+            placeholders = ",".join("?" for _ in sucs)
+            rows_abiertos = conn.execute(
+                f"""SELECT id, codigo_albaran
+                    FROM cpc_albaranes
+                    WHERE deuda > 0
+                      AND LOWER(sucursal) IN ({placeholders})""",
+                [s.lower() for s in sucs],
+            ).fetchall()
+
+            for r in rows_abiertos:
+                if r["codigo_albaran"] not in codigos_vistos:
+                    conn.execute(
+                        "UPDATE cpc_albaranes SET deuda = 0, cobrado_linea = total_importe WHERE id = ?",
+                        (r["id"],),
+                    )
 
         conn.execute("""
             UPDATE cpc_clientes
             SET monto_total = COALESCE((SELECT SUM(total_importe) FROM cpc_albaranes WHERE cpc_cliente_id = cpc_clientes.id), 0),
                 monto_cobrado = COALESCE((SELECT SUM(cobrado_linea) FROM cpc_albaranes WHERE cpc_cliente_id = cpc_clientes.id), 0),
-                saldo = COALESCE((SELECT SUM(deuda) FROM cpc_albaranes WHERE cpc_cliente_id = cpc_clientes.id), 0)
+                saldo = COALESCE((SELECT SUM(deuda) FROM cpc_albaranes WHERE cpc_cliente_id = cpc_clientes.id), 0),
+                n_albaranes = COALESCE((SELECT COUNT(*) FROM cpc_albaranes WHERE cpc_cliente_id = cpc_clientes.id AND deuda > 0), 0),
+                fecha_mas_antigua = COALESCE(
+                    (SELECT MIN(fecha_albaran) FROM cpc_albaranes WHERE cpc_cliente_id = cpc_clientes.id AND deuda > 0 AND fecha_albaran != ''),
+                    fecha_mas_antigua
+                ),
+                sucursal = COALESCE(
+                    (SELECT CASE
+                        WHEN COUNT(DISTINCT LOWER(sucursal)) > 1 THEN 'ambas'
+                        ELSE MAX(LOWER(sucursal))
+                     END
+                     FROM cpc_albaranes
+                     WHERE cpc_cliente_id = cpc_clientes.id
+                       AND deuda > 0
+                       AND TRIM(sucursal) != ''),
+                    sucursal
+                )
         """)
 
         cruce = cruce_convenios.cruzar_todos(conn)
+        convenios_saldados_qvet = _detectar_convenios_saldados_por_albaran(conn, sucs)
 
         conn.execute("""
             UPDATE cpc_clientes SET estado = 'pagado'
-            WHERE saldo <= 0 AND es_institucional = 0
-              AND estado NOT IN ('pagado','institucional','convenio','cancelado','disputa')
+            WHERE saldo <= 0 AND es_institucional = 0 AND es_colaborador = 0
+              AND estado NOT IN ('pagado','institucional','colaborador','convenio','cancelado','disputa')
         """)
 
         conn.execute(
@@ -296,14 +414,18 @@ async def importar(archivo: UploadFile = File(...), rol: str = "admin"):
             "albaranes_nuevos": alb_nuevos,
             "albaranes_actualizados": alb_actualizados,
             "omitidos": parsed["omitidos"],
+            "sin_sucursal": parsed.get("sin_sucursal", 0),
+            "sucursales": parsed.get("sucursales", []),
             "convenios_marcados": cruce["marcados"],
             "convenios_desmarcados": cruce["desmarcados"],
+            "convenios_saldados_qvet": convenios_saldados_qvet,
             "totales_excel": {
                 "total_importe": parsed["total_importe"],
                 "total_cobrado": parsed["total_cobrado"],
                 "total_deuda": parsed["total_deuda"],
             },
         })
+
     finally:
         conn.close()
 
@@ -372,26 +494,43 @@ async def cambiar_estado(cid: int, request: Request):
 @router.post("/{cid}/bitacora")
 async def agregar_bitacora(cid: int, request: Request):
     payload = await request.json()
+    resultado = (payload.get("resultado") or "").strip()
     conn = get_conn()
     try:
         try:
             bid = bitacora.agregar_entrada(
                 conn, cid,
                 fecha=payload.get("fecha") or date.today().isoformat(),
-                hora=payload.get("hora", ""),
+                hora=payload.get("hora") or datetime.now().strftime("%H:%M"),
                 tipo_contacto=payload.get("tipo_contacto", "llamada"),
-                resultado=payload.get("resultado", ""),
+                resultado=resultado,
                 promesa_fecha=payload.get("promesa_fecha", ""),
                 promesa_monto=float(payload.get("promesa_monto", 0) or 0),
                 observaciones=payload.get("observaciones", ""),
-                usuario=payload.get("usuario", ""),
+                usuario=(payload.get("usuario") or "").strip() or "recepción",
             )
         except ValueError as e:
             raise HTTPException(400, str(e))
 
+        cli = conn.execute(
+            "SELECT estado, es_institucional, es_colaborador, es_convenio FROM cpc_clientes WHERE id = ?",
+            (cid,),
+        ).fetchone()
+
+        if cli and not cli["es_institucional"] and not cli["es_colaborador"] and not cli["es_convenio"]:
+            mapa_estados = {
+                "promesa_pago": "promesa_pago",
+                "pago_realizado": "pagado",
+                "disputa": "disputa",
+                "contestado": "contactado",
+            }
+            nuevo_est = mapa_estados.get(resultado)
+            if nuevo_est and cli["estado"] != "pagado":
+                conn.execute("UPDATE cpc_clientes SET estado = ? WHERE id = ?", (nuevo_est, cid))
+
         bitacora.actualizar_contacto_cliente(conn, cid)
-        sugerencia = "¿Marcar al cliente como pagado? El saldo se actualizará en la próxima importación." if payload.get("resultado") == "pago_realizado" else None
-        return JSONResponse({"ok": True, "id": bid, "sugerencia": sugerencia})
+        conn.commit()
+        return JSONResponse({"ok": True, "id": bid})
     finally:
         conn.close()
 
@@ -435,40 +574,97 @@ def limpiar_basura():
         conn.close()
 
 
-@router.post("/{cid}/institucional")
-async def marcar_institucional(cid: int, request: Request):
+@router.post("/{cid}/tipo-cliente")
+async def cambiar_tipo_cliente(cid: int, request: Request):
     data = await request.json()
-    institucional = 1 if data.get("institucional") else 0
+    tipo = (data.get("tipo") or "normal").strip()
+    if tipo not in ("normal", "institucional", "colaborador"):
+        return JSONResponse({"ok": False, "error": "Tipo de cliente inválido."}, status_code=400)
+
     usuario = (data.get("usuario") or "").strip() or "admin"
     conn = get_conn()
     try:
-        cli = conn.execute("SELECT id FROM cpc_clientes WHERE id = ?", (cid,)).fetchone()
+        # Garantizar columna es_colaborador si la BD aún no corrió init_db()
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(cpc_clientes)").fetchall()}
+        if "es_colaborador" not in cols:
+            conn.execute("ALTER TABLE cpc_clientes ADD COLUMN es_colaborador INTEGER NOT NULL DEFAULT 0")
+
+        cli = conn.execute("SELECT id, es_convenio FROM cpc_clientes WHERE id = ?", (cid,)).fetchone()
         if not cli:
             return JSONResponse({"ok": False, "error": "Cliente no encontrado."}, status_code=404)
 
-        if institucional:
-            conn.execute(
-                "UPDATE cpc_clientes SET es_institucional=1, es_convenio=0, convenio_folio='', estado='institucional', actualizado_en=? WHERE id=?",
-                (datetime.utcnow().isoformat(timespec="seconds"), cid),
-            )
-            accion = "marcado"
+        es_inst = 1 if tipo == "institucional" else 0
+        es_colab = 1 if tipo == "colaborador" else 0
+
+        if tipo == "normal":
+            nuevo_estado = "convenio" if cli["es_convenio"] else "pendiente"
         else:
-            conn.execute(
-                "UPDATE cpc_clientes SET es_institucional=0, estado='pendiente', actualizado_en=? WHERE id=?",
-                (datetime.utcnow().isoformat(timespec="seconds"), cid),
-            )
-            accion = "desmarcado"
+            nuevo_estado = tipo  # 'institucional' o 'colaborador'
+
+        conn.execute(
+            """UPDATE cpc_clientes
+               SET es_institucional = ?,
+                   es_colaborador = ?,
+                   estado = ?,
+                   actualizado_en = ?
+               WHERE id = ?""",
+            (es_inst, es_colab, nuevo_estado, datetime.utcnow().isoformat(timespec="seconds"), cid),
+        )
+
+        cruce_convenios.cruzar_cliente(conn, cid)
 
         bitacora.agregar_entrada(
-            conn, cid, fecha=date.today().isoformat(), hora=datetime.now().strftime("%H:%M"),
-            tipo_contacto="otro", resultado="institucional",
-            observaciones=f"Cliente {accion} como institucional por {usuario}.", usuario=usuario,
+            conn, cid,
+            fecha=date.today().isoformat(),
+            hora=datetime.now().strftime("%H:%M"),
+            tipo_contacto="otro",
+            resultado="",
+            observaciones=f"Cliente clasificado como '{tipo}' por {usuario}.",
+            usuario=usuario,
         )
+
         bitacora.actualizar_contacto_cliente(conn, cid)
-        if not institucional:
-            cruce_convenios.cruzar_cliente(conn, cid)
         conn.commit()
-        return JSONResponse({"ok": True, "es_institucional": institucional, "accion": accion})
+        return JSONResponse({"ok": True, "tipo": tipo})
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    finally:
+        conn.close()
+
+
+@router.get("/{cid}/estado-cuenta-wa")
+def estado_cuenta_whatsapp(cid: int):
+    conn = get_conn()
+    try:
+        cli = conn.execute("SELECT * FROM cpc_clientes WHERE id = ?", (cid,)).fetchone()
+        if not cli:
+            return JSONResponse({"ok": False, "error": "Cliente no encontrado."}, status_code=404)
+
+        cliente = _fila_cliente_a_dict(cli)
+        if not cliente.get("es_institucional") and not cliente.get("es_colaborador"):
+            return JSONResponse({"ok": False, "error": "Disponible solo para clientes institucionales o colaboradores."}, status_code=400)
+
+        tel = (cliente.get("telefono") or "").strip()
+        if not tel:
+            return JSONResponse({"ok": False, "error": "El cliente no tiene teléfono registrado."}, status_code=400)
+
+        albaranes = [
+            dict(a) for a in conn.execute(
+                "SELECT * FROM cpc_albaranes WHERE cpc_cliente_id = ? ORDER BY fecha_albaran ASC",
+                (cid,),
+            ).fetchall()
+        ]
+        mensaje = cpc_whatsapp.construir_estado_cuenta(cliente, albaranes)
+        url = cpc_whatsapp.construir_url(tel, mensaje)
+        if not url:
+            return JSONResponse({"ok": False, "error": "Teléfono inválido."}, status_code=400)
+
+        return JSONResponse({
+            "ok": True,
+            "url": url,
+            "mensaje": mensaje,
+            "telefono": tel,
+        })
     finally:
         conn.close()
 
@@ -483,6 +679,8 @@ def whatsapp_cliente(cid: int, plantilla: str = ""):
         cliente = _fila_cliente_a_dict(cli)
         if cliente["es_institucional"]:
             return JSONResponse({"ok": False, "error": "Cliente institucional."}, status_code=409)
+        if cliente.get("es_colaborador"):
+          return JSONResponse({"ok": False, "error": "Cliente colaborador (usa Estado de cuenta)."}, status_code=409)
         if cliente["es_convenio"]:
             return JSONResponse({"ok": False, "error": "Cliente con convenio activo."}, status_code=409)
         if not (cliente.get("telefono") or "").strip():
@@ -518,12 +716,18 @@ def whatsapp_cliente(cid: int, plantilla: str = ""):
 @router.post("/{cid}/whatsapp-enviado")
 async def whatsapp_enviado(cid: int, request: Request):
     data = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    plantilla = data.get("plantilla") or "activa"
+    obs = (
+        "Estado de cuenta editado y enviado por WhatsApp."
+        if plantilla == "estado_cuenta_personalizado"
+        else f"Mensaje de WhatsApp enviado (plantilla: {plantilla})."
+    )
     conn = get_conn()
     try:
         bitacora.agregar_entrada(
             conn, cid, fecha=date.today().isoformat(), hora=datetime.now().strftime("%H:%M"),
             tipo_contacto="whatsapp", resultado="",
-            observaciones=f"Mensaje de WhatsApp enviado (plantilla: {data.get('plantilla') or 'activa'}).",
+            observaciones=obs,
             usuario=(data.get("usuario") or "").strip() or "recepción",
         )
         bitacora.actualizar_contacto_cliente(conn, cid)

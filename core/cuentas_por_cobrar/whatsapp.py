@@ -36,3 +36,35 @@ def validar_placeholders(clave: str, contexto: dict) -> tuple[bool, list[str]]:
         if contexto.get(req) is None or str(contexto.get(req)).strip() in ("", "0", "0.00")
     ]
     return (len(faltantes) == 0, faltantes)
+
+def construir_estado_cuenta(cliente: dict, albaranes: list[dict], nombre_clinica: str = "Clínica Veterinaria Baalak") -> str:
+    """Genera un estado de cuenta desglosado para clientes institucionales o colaboradores."""
+    abiertos = [a for a in albaranes if float(a.get("deuda") or 0) > 0]
+    lineas_alb = []
+    for a in abiertos[:15]:
+        fecha = a.get("fecha_albaran") or ""
+        folio = a.get("num_albaran") or a.get("codigo_albaran") or "-"
+        pac = (a.get("paciente") or "").strip()
+        deuda = float(a.get("deuda") or 0)
+        detalle_pac = f" ({pac})" if pac else ""
+        lineas_alb.append(f"• {fecha} | Folio {folio}{detalle_pac}: ${deuda:,.2f}")
+
+    if len(abiertos) > 15:
+        lineas_alb.append(f"• ... y {len(abiertos) - 15} movimientos más.")
+
+    bloque_movs = "\n".join(lineas_alb) if lineas_alb else "• Sin movimientos pendientes."
+    nota_conv = (
+        f"\nConvenio activo asociado: *{cliente['convenio_folio']}*"
+        if cliente.get("es_convenio") and cliente.get("convenio_folio")
+        else ""
+    )
+
+    return (
+        f"Hola *{cliente.get('nombre', '')}*, le compartimos su *Estado de Cuenta* actualizado de *{nombre_clinica}*:{nota_conv}\n\n"
+        f"*Detalle de movimientos pendientes ({len(abiertos)}):*\n"
+        f"{bloque_movs}\n\n"
+        f"Total facturado/cargado: ${float(cliente.get('monto_total') or 0):,.2f}\n"
+        f"Abonado: ${float(cliente.get('monto_cobrado') or 0):,.2f}\n"
+        f"*Saldo pendiente total: ${float(cliente.get('saldo') or 0):,.2f}*\n\n"
+        f"Quedamos a sus órdenes para cualquier aclaración o comprobante de pago."
+    )
