@@ -32,10 +32,8 @@
     </div>
 
     <div class="vet-toolbar-grupo">
-        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success" ~ 
-            (" d-none" if meta.estado != "cerrada" else ""),
-            id="btn-excel-corte",
-            href="/corte_semanal/excel?anio=" ~ anio ~ "&semana=" ~ semana)
+        {{ ui.boton("Excel / PDF", "ti-file-export", "btn-outline-primary" ~ 
+            (" d-none" if meta.estado != "cerrada" else ""), onclick="descargarExcelYPdfCorte()")
         }}
 
         {{ ui.boton("Ver registros", "ti-folders", "btn-outline-secondary", onclick="abrirArbolCorte()") }}
@@ -443,6 +441,25 @@ function abrirArbolCorte() {
             return null;
         }
     });
+}
+
+function descargarExcelYPdfCorte() {
+    const urlExcel = `/corte_semanal/excel?anio=${{ anio }}&semana=${{ semana }}`;
+    const urlPdf = `/corte_semanal/pdf?anio=${{ anio }}&semana=${{ semana }}`;
+
+    const aExcel = document.createElement("a");
+    aExcel.href = urlExcel;
+    document.body.appendChild(aExcel);
+    aExcel.click();
+    aExcel.remove();
+
+    setTimeout(() => {
+        const aPdf = document.createElement("a");
+        aPdf.href = urlPdf;
+        document.body.appendChild(aPdf);
+        aPdf.click();
+        aPdf.remove();
+    }, 600);
 }
 
 cargarDatosCorte();

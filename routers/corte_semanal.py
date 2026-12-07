@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from core.corte_semanal import expr
+from core.corte_semanal.pdf_corte import generar_pdf_corte
 from core.corte_semanal.excel_corte import POR_COBRAR_KEYS, generar_excel, nombre_archivo
 from shared.arbol import construir_arbol
 from shared.db import get_conn
@@ -16,6 +17,7 @@ from shared.rutas import CORTE_SEMANAL_DIR
 from shared.semanas import asegurar_semana, verificar_semana_abierta
 from shared.templates_shared import templates
 from shared.texto import fmt_monto
+
 
 router = APIRouter(prefix="/corte_semanal", tags=["corte semanal"])
 
@@ -305,6 +307,24 @@ def excel(anio: int, semana: int):
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo(data["dias"])}"', "Cache-Control": "no-store"},
+    )
+
+
+@router.get("/pdf")
+def pdf_corte(anio: int, semana: int):
+    conn = get_conn()
+    try:
+        data = _cargar_semana(conn, anio, semana)
+        totales = _calcular_totales(data["dias"], data["datos"])
+    finally:
+        conn.close()
+
+    buf = generar_pdf_corte(anio, semana, data["dias"], data["datos"], totales)
+    filename = f"Corte_Semanal_{anio}_W{semana:02d}.pdf"
+    return StreamingResponse(
+        buf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
     )
 
 
