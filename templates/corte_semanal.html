@@ -430,15 +430,14 @@ function abrirArbolCorte() {
         url: "/corte_semanal/arbol",
         contenedorId: "modal-arbol-corte-contenido",
         resumenId: "modal-arbol-corte-resumen",
-        formatoTotal: (t) => `Ing: <strong>${VetUI.fmtMonto(t.ingreso)}</strong> · Egr: <strong>${VetUI.fmtMonto(t.egreso)}</strong> · Util: <strong>${VetUI.fmtMonto(t.utilidad)}</strong>`,
         renderHoja: (ruta, nodo, fmtTot) => {
-            if (ruta.length === 3) {
-                const [anio, semStr, suc] = ruta;
-                const semNum = parseInt(semStr.replace(/\D/g, ""), 10);
+            if (ruta.length === 4) {
+                const [anio, , semLabel, suc] = ruta;
+                const semNum = parseInt(String(semLabel).replace(/\D/g, ""), 10) || 1;
                 const a = document.createElement("a");
                 a.className = "nodo-hoja d-flex justify-content-between";
                 a.href = `/corte_semanal?anio=${anio}&semana=${semNum}`;
-                a.innerHTML = `<span>${VetUI.escapeHtml(suc)}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
+                a.innerHTML = `<span><i class="ti ti-calendar-week me-1 text-primary"></i>${VetUI.escapeHtml(suc)}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
                 return a;
             }
             return null;

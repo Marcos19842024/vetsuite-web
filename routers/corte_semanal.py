@@ -374,7 +374,9 @@ def arbol():
     def _ruta(r):
         try:
             a, s = semana_de_fecha(r["fecha"])
-            return [f"{a:04d}", f"{s:02d}", r["sucursal"] or "Sin sucursal"]
+            lunes_semana = dias_de(a, s)[0]
+            mes_str = lunes_semana[5:7]
+            return [f"{a:04d}", mes_str, f"Semana {s:02d}", r["sucursal"] or "Sin sucursal"]
         except Exception:
             return None
 
