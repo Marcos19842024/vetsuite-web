@@ -140,7 +140,11 @@ def datos(
         if sucursal:
             where.append("(LOWER(sucursal) = ? OR LOWER(sucursal) = 'ambas')")
             params.append(sucursal.strip().lower())
-        if estado:
+        if estado == "colaborador":
+            where.append("(estado = 'colaborador' OR es_colaborador = 1)")
+        elif estado == "institucional":
+            where.append("(estado = 'institucional' OR es_institucional = 1)")
+        elif estado:
             where.append("estado = ?")
             params.append(estado)
         if semaforo:
@@ -611,7 +615,8 @@ async def cambiar_tipo_cliente(cid: int, request: Request):
             (es_inst, es_colab, nuevo_estado, datetime.utcnow().isoformat(timespec="seconds"), cid),
         )
 
-        cruce_convenios.cruzar_cliente(conn, cid)
+        if tipo == "normal":
+            cruce_convenios.cruzar_cliente(conn, cid)
 
         bitacora.agregar_entrada(
             conn, cid,
@@ -641,8 +646,6 @@ def estado_cuenta_whatsapp(cid: int):
             return JSONResponse({"ok": False, "error": "Cliente no encontrado."}, status_code=404)
 
         cliente = _fila_cliente_a_dict(cli)
-        if not cliente.get("es_institucional") and not cliente.get("es_colaborador"):
-            return JSONResponse({"ok": False, "error": "Disponible solo para clientes institucionales o colaboradores."}, status_code=400)
 
         tel = (cliente.get("telefono") or "").strip()
         if not tel:

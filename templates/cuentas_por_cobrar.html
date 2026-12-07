@@ -263,7 +263,7 @@ async function abrirDetalleCpc(cid) {
                         <div class="col-6">
                             <label class="form-label small">Estado</label>
                             <select id="det-estado" class="form-select form-select-sm">
-                                ${["pendiente","contactado","promesa_pago","pagado","no_localizado","disputa"].map((e) => `<option value="${e}" ${c.estado === e ? "selected" : ""}>${e}</option>`).join("")}
+                                ${["colaborador", "institucional", "pendiente", "contactado", "promesa_pago", "pagado", "no_localizado", "disputa"].map((e) => `<option value="${e}" ${c.estado === e ? "selected" : ""}>${e}</option>`).join("")}
                             </select>
                         </div>
                         <div class="col-12">
@@ -279,9 +279,9 @@ async function abrirDetalleCpc(cid) {
                             <input type="text" id="det-notas" value="${VetUI.escapeHtml(c.notas_internas || "")}" class="form-control form-control-sm">
                         </div>
                         <div class="col-12 d-flex justify-content-between align-items-center gap-2 mt-2">
-                            ${(c.es_institucional || c.es_colaborador)
-                                ? `<button type="button" class="btn btn-sm btn-outline-success" onclick="enviarEstadoCuentaCpc(${c.id}, this)"><i class="ti ti-brand-whatsapp me-1"></i>Estado de cuenta</button>`
-                                : "<span></span>"}
+                            <button type="button" class="btn btn-sm btn-outline-success" onclick="enviarEstadoCuentaCpc(${c.id}, this)">
+                                <i class="ti ti-brand-whatsapp me-1"></i>Estado de cuenta
+                            </button>
                             <button type="button" class="btn btn-sm btn-outline-primary" onclick="guardarEstadoCpc(${c.id})">Guardar cambios</button>
                         </div>
                     </div>

@@ -293,6 +293,12 @@ def init_db() -> None:
             ("cpc_albaranes", "observaciones_factura", "TEXT DEFAULT ''"),
             ("cpc_clientes", "es_colaborador", "INTEGER NOT NULL DEFAULT 0"),
             ("cpc_albaranes", "sucursal", "TEXT DEFAULT ''"),
+            ("servicios_externos", "cliente_fecha_pago", "TEXT DEFAULT ''"),
+            ("servicios_externos", "cliente_monto_pago", "REAL DEFAULT 0"),
+            ("servicios_externos", "cliente_tipo_pago", "TEXT DEFAULT ''"),
+            ("servicios_externos", "remision", "TEXT DEFAULT ''"),
+            ("servicios_externos", "factura", "TEXT DEFAULT ''"),
+            ("servicios_externos", "medico_responsable", "TEXT DEFAULT ''"),
         ]
         for tabla, col, defn in migraciones:
             agregar_columna_si_falta(conn, tabla, col, defn)

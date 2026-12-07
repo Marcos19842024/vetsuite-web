@@ -558,13 +558,14 @@ def reclasificar_form(request: Request, mensaje: str = ""):
 @router.post("/reclasificar/guardar-async")
 async def reclasificar_guardar_async(request: Request):
     form = await request.form()
-    productos = {k.split("_", 1): v for k, v in form.items() if k.startswith("producto_")}
-    categorias = {k.split("_", 1): v for k, v in form.items() if k.startswith("categoria_")}
+    productos = {k.split("_", 1)[1]: str(v) for k, v in form.items() if k.startswith("producto_")}
+    categorias = {k.split("_", 1)[1]: str(v) for k, v in form.items() if k.startswith("categoria_")}
 
     guardados = 0
     for idx, prod in productos.items():
-        clave = normalizar_texto(prod) # type: ignore
-        if clave and agregar_producto_catalogo(clave, categorias.get(idx, "U")):
+        clave = normalizar_texto(prod)
+        cat = categorias.get(idx, "U")
+        if clave and agregar_producto_catalogo(clave, cat):
             guardados += 1
     recargar_catalogo()
     return RedirectResponse(f"/ingresos/reclasificar?mensaje={guardados} productos guardados", status_code=303)

@@ -219,32 +219,28 @@ async def guardar(request: Request):
             return JSONResponse({"ok": False, "error": "\n".join(errores_pagos)}, status_code=400)
 
         conn = get_conn()
+        desbloqueado_ok = False
         if cid:
             conv_actual = conn.execute("SELECT estado, monto_total, fecha, propietario, mascota FROM convenios WHERE id=?", (cid,)).fetchone()
             if not conv_actual:
                 return JSONResponse({"ok": False, "error": "Convenio no encontrado."}, status_code=404)
 
-            cambio_est = (
-                abs(total - float(conv_actual["monto_total"])) > 0.01
-                or data.get("fecha") != conv_actual["fecha"]
-                or data.get("propietario") != conv_actual["propietario"]
-                or data.get("mascota") != conv_actual["mascota"]
-            )
-            if conv_actual["estado"] in ("pagado", "cancelado") and cambio_est:
-                return JSONResponse({"ok": False, "error": f"Convenio en estado '{conv_actual['estado']}', no editable."}, status_code=409)
-
-            if convenio_tiene_pagos_efectuados(conn, cid):
+            tiene_efect = convenio_tiene_pagos_efectuados(conn, cid)
+            if tiene_efect:
                 if password_configurada() and not verificar_password(data.get("password", "")):
                     return JSONResponse({"ok": False, "error": "Contraseña requerida para modificar convenio con pagos."}, status_code=401)
-                if cambio_est:
-                    return JSONResponse({"ok": False, "error": "No puedes modificar datos principales cuando ya hay pagos efectuados."}, status_code=409)
+                desbloqueado_ok = True
+
+        lugar_pago = (data.get("lugar_pago") or "recepcion").strip()
+        cuenta_clinica = (_cfg().get("clinica", {}).get("cuenta_bancaria") or "").strip()
+        cuenta_final = cuenta_clinica if lugar_pago in ("transferencia", "ambos") else ""
 
         campos = (
             data.get("fecha", datetime.date.today().isoformat()),
             data.get("propietario", ""), data.get("telefono", ""), data.get("direccion", ""),
             data.get("mascota", ""), data.get("nhc", ""), total, letra,
-            data.get("fecha_vencimiento", ""), data.get("lugar_pago", "recepcion"),
-            data.get("cuenta_bancaria", ""), data.get("notas", ""),
+            data.get("fecha_vencimiento", ""), lugar_pago,
+            cuenta_final, data.get("notas", ""),
             data.get("otorga", ""), data.get("autoriza", ""),
         )
 
@@ -270,7 +266,7 @@ async def guardar(request: Request):
             pid = _to_int_or_none(p.get("id"))
             if pid and pid in existentes:
                 enviados.add(pid)
-                if existentes[pid]["efectuado"]:
+                if existentes[pid]["efectuado"] and not desbloqueado_ok:
                     continue
                 conn.execute(
                     """UPDATE convenios_pagos SET numero=?, fecha=?, importe=?, efectuado=?, fecha_pago=?,
@@ -297,7 +293,7 @@ async def guardar(request: Request):
                 enviados.add(cur.lastrowid)
 
         for pid, p in existentes.items():
-            if pid not in enviados and not p["efectuado"]:
+            if pid not in enviados and (not p["efectuado"] or desbloqueado_ok):
                 conn.execute("DELETE FROM convenios_pagos WHERE id=?", (pid,))
 
         conn.commit()

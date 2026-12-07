@@ -249,6 +249,11 @@ async function cambiarSucursalEgreso(uuid, selectEl) {
     }
 }
 
+const MESES_NUM = {
+    enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
+    julio: 7, agosto: 8, septiembre: 9, octubre: 10, noviembre: 11, diciembre: 12
+};
+
 function abrirArbolEgresos() {
     VetUI.abrirModal("modal-arbol-egresos");
     VetUI.renderizarArbol({
@@ -257,16 +262,37 @@ function abrirArbolEgresos() {
         resumenId: "modal-arbol-egresos-resumen",
         renderHoja: (ruta, nodo, fmtTot) => {
             if (ruta.length === 3) {
-                const [anio, mes, suc] = ruta;
+                const [anio, mesRaw, suc] = ruta;
+                const mesLimpio = String(mesRaw || "").trim().toLowerCase();
+                const mesNum = parseInt(mesLimpio, 10) || MESES_NUM[mesLimpio] || 1;
+                const mesStr = String(mesNum).padStart(2, "0");
+                const ultimoDia = new Date(parseInt(anio, 10), mesNum, 0).getDate();
+                const desde = `${anio}-${mesStr}-01`;
+                const hasta = `${anio}-${mesStr}-${String(ultimoDia).padStart(2, "0")}`;
+
                 const a = document.createElement("a");
                 a.className = "nodo-hoja d-flex justify-content-between";
-                a.href = `/egresos/zip?anio=${anio}&mes=${parseInt(mes, 10)}&sucursal=${encodeURIComponent(suc)}`;
-                a.innerHTML = `<span><i class="ti ti-file-zip me-1 text-primary"></i>${VetUI.escapeHtml(suc)}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
+                const sucParam = suc === "_sin_sucursal" ? "" : `&sucursal=${encodeURIComponent(suc)}`;
+                a.href = `/egresos?desde=${desde}&hasta=${hasta}${sucParam}`;
+                a.innerHTML = `<span><i class="ti ti-folder-open me-1 text-primary"></i>${VetUI.escapeHtml(suc)}</span><span class="text-muted small">${fmtTot(nodo)}</span>`;
                 return a;
             }
             return null;
         }
     });
+}
+
+function descargarZipEgresos() {
+    const desde = document.querySelector("input[name='desde']")?.value || "";
+    const suc = document.querySelector("select[name='sucursal']")?.value || "";
+    if (!suc || suc === "_sin_sucursal") {
+        VetUI.toast("Selecciona primero una sucursal (Baalak o Prado) en los filtros para descargar su ZIP.", "warn", 4000);
+        return;
+    }
+    const d = desde ? new Date(desde + "T12:00:00") : new Date();
+    const anio = d.getFullYear();
+    const mes = d.getMonth() + 1;
+    window.location.href = `/egresos/zip?anio=${anio}&mes=${mes}&sucursal=${encodeURIComponent(suc)}`;
 }
 
 document.getElementById("form-efirma")?.addEventListener("submit", async (e) => {
@@ -342,15 +368,6 @@ function monitorearJobSat(jobId) {
             clearInterval(timer);
         }
     }, 2500);
-}
-
-function descargarZipEgresos() {
-    const desde = document.querySelector("input[name='desde']")?.value || "";
-    const suc = document.querySelector("select[name='sucursal']")?.value || "Baalak";
-    const d = desde ? new Date(desde + "T12:00:00") : new Date();
-    const anio = d.getFullYear();
-    const mes = d.getMonth() + 1;
-    window.location.href = `/egresos/zip?anio=${anio}&mes=${mes}&sucursal=${encodeURIComponent(suc)}`;
 }
 </script>
 {% endblock %}

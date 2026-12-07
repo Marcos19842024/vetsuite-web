@@ -6,16 +6,15 @@ servir archivos al navegador, etc.
 import shutil
 from datetime import datetime
 from pathlib import Path
+from shared.rutas import ROOT, UPLOADS_DIR, INGRESOS_DIR
 
-
-from shared.rutas import ROOT, UPLOADS_DIR
-UPLOADS = UPLOADS_DIR
-TEMPORALES = UPLOADS / "temporales"
-FACTURAS = UPLOADS / "facturas"
-RECHAZADOS = UPLOADS / "rechazados"
-SIN_PDF = UPLOADS / "sin_pdf"
-DUPLICADOS = UPLOADS / "duplicados"
-LOGS = UPLOADS / "logs"
+UPLOADS = INGRESOS_DIR
+TEMPORALES = INGRESOS_DIR / "temporales"
+FACTURAS = INGRESOS_DIR / "facturas"
+RECHAZADOS = INGRESOS_DIR / "rechazados"
+SIN_PDF = INGRESOS_DIR / "sin_pdf"
+DUPLICADOS = INGRESOS_DIR / "duplicados"
+LOGS = INGRESOS_DIR / "logs"
 
 MESES = [
     "01_enero", "02_febrero", "03_marzo", "04_abril",
@@ -229,20 +228,14 @@ def buscar_archivos_factura(anio, mes, sucursal, nombre_base):
 
 
 def resolver_path_upload(ruta_relativa):
-    """
-    Convierte 'facturas/2026/10_octubre/Baalak/8386.xml' en path absoluto.
-    Verifica que esté dentro de UPLOADS (anti path-traversal).
-    Devuelve Path o None si es inválido.
-    """
     if not ruta_relativa:
         return None
     ruta_limpia = ruta_relativa.replace("\\", "/").lstrip("/")
-    # Rechazar cualquier intento de subir de nivel
     if ".." in ruta_limpia.split("/"):
         return None
-    candidato = (UPLOADS / ruta_limpia).resolve()
+    candidato = (UPLOADS_DIR / ruta_limpia).resolve()
     try:
-        candidato.relative_to(UPLOADS.resolve())
+        candidato.relative_to(UPLOADS_DIR.resolve())
     except ValueError:
         return None
     if not candidato.exists() or not candidato.is_file():

@@ -17,7 +17,9 @@
     <div class="vet-toolbar-grupo">
         {{ ui.boton("Volver a Convenios", "ti-arrow-left", "btn-outline-secondary", href="/convenios") }}
         {% if conv and tiene_efectuados %}
-        {{ ui.boton("Desbloquear", "ti-lock-open", "btn-outline-warning", id="btn-desbloquear-conv", onclick="desbloquearConvenio()") }}
+        <span id="wrap-desbloquear-conv">
+            {{ ui.boton("Desbloquear", "ti-lock-open", "btn-outline-warning", onclick="desbloquearConvenio()") }}
+        </span>
         {% endif %}
     </div>
 
@@ -93,33 +95,65 @@
                 </div>
                 <div class="col-4">
                     <label class="form-label small fw-bold">Monto total (MXN) *</label>
-                    <input type="number" step="0.01" id="conv-total" required value="{{ '%.2f'|format(conv.monto_total) if conv else '' }}"
+                    <input type="text" inputmode="decimal" id="conv-total" required value="{{ '%.2f'|format(conv.monto_total) if conv else '' }}"
                            class="form-control form-control-sm" oninput="actualizarLetraYTotal()">
                 </div>
                 <div class="col-12">
                     <label class="form-label small">Monto en letra (auto)</label>
                     <input type="text" id="conv-letra" readonly value="{{ conv.monto_letra if conv else '' }}" class="form-control form-control-sm bg-light">
                 </div>
-                <div class="col-5">
+                <div class="col-4">
                     <label class="form-label small">Lugar de pago</label>
-                    <select id="conv-lugar" class="form-select form-select-sm">
+                    <select id="conv-lugar" class="form-select form-select-sm" onchange="actualizarLabelCuentaConv()">
                         <option value="recepcion" {% if not conv or conv.lugar_pago == 'recepcion' %}selected{% endif %}>Recepción de la clínica</option>
                         <option value="transferencia" {% if conv and conv.lugar_pago == 'transferencia' %}selected{% endif %}>Transferencia bancaria</option>
                         <option value="ambos" {% if conv and conv.lugar_pago == 'ambos' %}selected{% endif %}>Ambos</option>
                     </select>
                 </div>
-                <div class="col-7">
-                    <label class="form-label small">Cuenta bancaria (opcional)</label>
-                    <input type="text" id="conv-cuenta" value="{{ conv.cuenta_bancaria if conv else '' }}" class="form-control form-control-sm">
+                <div class="col-8 d-flex align-items-end">
+                    <div id="box-cuenta-bancaria-conv" class="w-100 border rounded px-2 py-1 bg-light small {% if not conv or conv.lugar_pago == 'recepcion' %}d-none{% endif %}">
+                        <div>
+                            <span class="text-muted">Banco:</span> <strong>{{ cfg.clinica.banco or '—' }}</strong>
+                        </div>
+                        <div>
+                            <span class="text-muted">Cuenta/CLABE:</span> <strong id="lbl-cuenta-bancaria-conv">{{ cfg.clinica.cuenta_bancaria or 'No configurada' }}</strong>
+                        </div>
+                        <div class="text-muted" style="font-size: 0.78rem;">
+                            Ref.: <strong class="text-dark">{{conv.folio if conv else cfg.clinica.referencia_transferencia }}</strong>
+                        </div>
+                        <div class="text-muted" style="font-size: 0.78rem;">
+                            Concepto: <strong class="text-dark">{{conv.propietario + ' - ' + conv.mascota if conv else cfg.clinica.concepto_transferencia }}</strong>
+                        </div>
+                    </div>
                 </div>
+
                 <div class="col-6">
                     <label class="form-label small fw-bold">Otorga *</label>
-                    <input type="text" id="conv-otorga" required value="{{ conv.otorga if conv else '' }}" class="form-control form-control-sm">
+                    <select id="conv-otorga" required class="form-select form-select-sm">
+                        <option value="">— Seleccionar —</option>
+                        {% set lista_otorga = cfg.get('otorgantes', []) %}
+                        {% for persona in lista_otorga %}
+                        <option value="{{ persona }}" {% if conv and conv.otorga == persona %}selected{% endif %}>{{ persona }}</option>
+                        {% endfor %}
+                        {% if conv and conv.otorga and conv.otorga not in lista_otorga %}
+                        <option value="{{ conv.otorga }}" selected>{{ conv.otorga }}</option>
+                        {% endif %}
+                    </select>
                 </div>
                 <div class="col-6">
                     <label class="form-label small fw-bold">Autoriza *</label>
-                    <input type="text" id="conv-autoriza" required value="{{ conv.autoriza if conv else '' }}" class="form-control form-control-sm">
+                    <select id="conv-autoriza" required class="form-select form-select-sm">
+                        <option value="">— Seleccionar —</option>
+                        {% set lista_autoriza = cfg.get('autorizantes', []) %}
+                        {% for persona in lista_autoriza %}
+                        <option value="{{ persona }}" {% if conv and conv.autoriza == persona %}selected{% endif %}>{{ persona }}</option>
+                        {% endfor %}
+                        {% if conv and conv.autoriza and conv.autoriza not in lista_autoriza %}
+                        <option value="{{ conv.autoriza }}" selected>{{ conv.autoriza }}</option>
+                        {% endif %}
+                    </select>
                 </div>
+
                 <div class="col-12">
                     <label class="form-label small">Notas</label>
                     <input type="text" id="conv-notas" value="{{ conv.notas if conv else '' }}" class="form-control form-control-sm">
@@ -188,26 +222,6 @@ function bloquearCamposPrincipales(bloquear) {
     });
 }
 
-async function desbloquearConvenio() {
-    if (PASS_CONFIGURADA) {
-        const pwd = prompt("Ingresa la contraseña de administrador para desbloquear:");
-        if (pwd === null) return;
-        try {
-            await VetUI.api("/convenios/verificar-password", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ password: pwd }),
-            });
-            passwordDesbloqueo = pwd;
-        } catch (err) {
-            VetUI.toast(err.message, "error");
-            return;
-        }
-    }
-    document.getElementById("banner-bloqueo-conv")?.classList.add("d-none");
-    VetUI.toast("Abonos pendientes desbloqueados para edición", "ok");
-}
-
 let timerLetra = null;
 function actualizarLetraYTotal() {
     recalcularSumaPagos();
@@ -225,37 +239,15 @@ function actualizarLetraYTotal() {
     }, 300);
 }
 
-async function buscarClienteEnIngresos() {
-    if (CONV_ID) return;
-    const q = document.getElementById("conv-propietario").value.trim();
-    const rfc = document.getElementById("conv-rfc").value.trim();
-    if (!q && !rfc) return;
-    try {
-        const res = await VetUI.api(`/convenios/buscar-cliente?q=${encodeURIComponent(q)}&rfc=${encodeURIComponent(rfc)}`);
-        if (res && res.ingreso) {
-            const ing = res.ingreso;
-            if (!rfc && ing.rfc) document.getElementById("conv-rfc").value = ing.rfc;
-            if (!document.getElementById("conv-total").value && ing.total) {
-                document.getElementById("conv-total").value = Number(ing.total).toFixed(2);
-                actualizarLetraYTotal();
-            }
-            if (pagosLista.length && !pagosLista.factura_numero && ing.folio) {
-                pagosLista.factura_numero = ing.folio;
-                pagosLista.factura_uuid = ing.folio_fiscal || "";
-                renderizarPagosConv();
-            }
-        }
-    } catch (_) {}
-}
-
 function renderizarPagosConv() {
     const tbody = document.getElementById("tbody-pagos-conv");
+    const desbloqueado = Boolean(passwordDesbloqueo);
     tbody.innerHTML = pagosLista.map((p, idx) => {
-        const bloq = Boolean(p.efectuado);
+        const bloq = Boolean(p.efectuado) && !desbloqueado;
         return `<tr>
             <td class="fw-semibold">${idx + 1}</td>
             <td><input type="date" class="form-control form-control-sm" value="${p.fecha || ""}" ${bloq ? "disabled" : ""} onchange="pagosLista[${idx}].fecha = this.value"></td>
-            <td><input type="number" step="0.01" class="form-control form-control-sm" value="${p.importe || ""}" ${bloq ? "disabled" : ""} oninput="pagosLista[${idx}].importe = this.value; recalcularSumaPagos()"></td>
+            <td><input type="text" inputmode="decimal" class="form-control form-control-sm" value="${p.importe || ""}" ${bloq ? "disabled" : ""} oninput="pagosLista[${idx}].importe = this.value; recalcularSumaPagos()"></td>
             <td><input type="text" class="form-control form-control-sm" value="${VetUI.escapeHtml(p.albaran || "")}" ${bloq ? "disabled" : ""} onchange="pagosLista[${idx}].albaran = this.value"></td>
             <td><input type="text" class="form-control form-control-sm" value="${VetUI.escapeHtml(p.factura_numero || "")}" ${bloq ? "disabled" : ""} onchange="pagosLista[${idx}].factura_numero = this.value"></td>
             <td>
@@ -267,10 +259,10 @@ function renderizarPagosConv() {
             <td><input type="date" class="form-control form-control-sm" value="${p.fecha_pago || ""}" ${bloq ? "disabled" : ""} onchange="pagosLista[${idx}].fecha_pago = this.value"></td>
             <td class="text-center">
                 <input type="checkbox" class="form-check-input" ${p.efectuado ? "checked" : ""} ${bloq ? "disabled" : ""}
-                    onchange="pagosLista[${idx}].efectuado = this.checked ? 1 : 0; if(this.checked && !pagosLista[${idx}].fecha_pago){ pagosLista[${idx}].fecha_pago = new Date().toISOString().slice(0,10); renderizarPagosConv(); }">
+                    onchange="pagosLista[${idx}].efectuado = this.checked ? 1 : 0; if(this.checked && !pagosLista[${idx}].fecha_pago){ pagosLista[${idx}].fecha_pago = new Date().toISOString().slice(0,10); } else if(!this.checked){ pagosLista[${idx}].fecha_pago = ''; } renderizarPagosConv();">
             </td>
             <td class="text-end">
-                ${!bloq && pagosLista.length > 1 ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="eliminarFilaPago(${idx})"><i class="ti ti-trash"></i></button>` : ""}
+                ${!p.efectuado && pagosLista.length > 1 ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="eliminarFilaPago(${idx})"><i class="ti ti-trash"></i></button>` : ""}
             </td>
         </tr>`;
     }).join("");
@@ -352,7 +344,6 @@ async function guardarConvenio() {
         monto_total: parseFloat(document.getElementById("conv-total").value) || 0,
         monto_letra: document.getElementById("conv-letra").value.trim(),
         lugar_pago: document.getElementById("conv-lugar").value,
-        cuenta_bancaria: document.getElementById("conv-cuenta").value.trim(),
         otorga: document.getElementById("conv-otorga").value.trim(),
         autoriza: document.getElementById("conv-autoriza").value.trim(),
         notas: document.getElementById("conv-notas").value.trim(),
@@ -367,14 +358,15 @@ async function guardarConvenio() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
         }, btn);
-        if (res && res.ok) {
-            VetUI.toast("Convenio guardado correctamente", "ok");
-            if (!CONV_ID && res.id) {
-                setTimeout(() => { window.location.href = `/convenios/${res.id}/editar`; }, 600);
-            }
+        if (!res) return;
+        VetUI.toast("Convenio guardado correctamente", "ok", 2200);
+        if (!CONV_ID && res.id) {
+            setTimeout(() => { window.location.href = `/convenios/${res.id}/editar`; }, 600);
+        } else {
+            setTimeout(() => location.reload(), 600);
         }
     } catch (err) {
-        VetUI.toast(err.message, "error", 5000);
+        VetUI.toast(err.message, "error");
     }
 }
 
@@ -394,21 +386,95 @@ async function cambiarEstadoConvenio(nuevoEstado) {
     }
 }
 
-function imprimirConvenioDirecto(cid) {
-    let iframe = document.getElementById("iframe-print-convenio");
-    if (!iframe) {
-        iframe = document.createElement("iframe");
-        iframe.id = "iframe-print-convenio";
-        iframe.style.display = "none";
-        document.body.appendChild(iframe);
-    }
-    iframe.onload = () => {
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
-    };
-    iframe.src = `/convenios/${cid}/imprimir`;
+let convDesbloqueado = false;
+
+function actualizarLabelCuentaConv() {
+    const lugar = document.getElementById("conv-lugar-pago")?.value || "ambos";
+    const box = document.getElementById("box-cuenta-bancaria-conv");
+    if (!box) return;
+    box.classList.toggle("d-none", lugar === "recepcion");
 }
 
+function aplicarEstadoBloqueoConv() {
+    const bloquear = TIENE_EFECTUADOS && !convDesbloqueado;
+
+    // Bloquear o habilitar todos los campos principales y de pagos
+    document.querySelectorAll("#form-convenio input, #form-convenio select, #form-convenio textarea, #btn-agregar-pago")
+        .forEach((el) => {
+            if (el.id === "conv-monto-letra") return; // siempre readonly
+            el.disabled = bloquear;
+        });
+
+    const btnGuardar = document.getElementById("btn-guardar-conv");
+    if (btnGuardar) btnGuardar.disabled = bloquear;
+
+    const btnDesbloq = document.getElementById("btn-desbloquear-conv");
+    if (btnDesbloq) btnDesbloq.classList.toggle("d-none", !bloquear);
+
+    const alerta = document.getElementById("alerta-bloqueo-conv");
+    if (alerta) alerta.classList.toggle("d-none", !bloquear);
+}
+
+async function desbloquearConvenio() {
+    const pwd = prompt("Ingresa la contraseña de desbloqueo para editar este convenio y sus pagos:");
+    if (!pwd) return;
+
+    try {
+        const res = await VetUI.api("/convenios/verificar-password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: pwd }),
+        });
+        if (!res || !res.ok) return;
+
+        passwordDesbloqueo = pwd;
+        bloquearCamposPrincipales(false);
+        renderizarPagosConv();
+
+        const wrapDesbloq = document.getElementById("wrap-desbloquear-conv");
+        if (wrapDesbloq) wrapDesbloq.classList.add("d-none");
+
+        const banner = document.getElementById("banner-bloqueo-conv");
+        if (banner) banner.classList.add("d-none");
+
+        const btnGuardar = document.getElementById("btn-guardar-conv");
+        if (btnGuardar) {
+            btnGuardar.classList.remove("d-none");
+            btnGuardar.disabled = false;
+        }
+
+        VetUI.toast("Convenio desbloqueado. Ya puedes editar todos los campos y pagos.", "ok", 3000);
+    } catch (err) {
+        VetUI.toast(err.message || "Contraseña incorrecta", "error");
+    }
+}
+
+function imprimirConvenioDirecto(cid) {
+    let frame = document.getElementById("iframe-print-convenio");
+    if (!frame) {
+        frame = document.createElement("iframe");
+        frame.id = "iframe-print-convenio";
+        frame.style.position = "fixed";
+        frame.style.right = "0";
+        frame.style.bottom = "0";
+        frame.style.width = "0";
+        frame.style.height = "0";
+        frame.style.border = "0";
+        document.body.appendChild(frame);
+    }
+    frame.onload = () => {
+        try {
+            frame.contentWindow.focus();
+            frame.contentWindow.print();
+        } catch (e) {
+            console.error(e);
+        }
+    };
+    frame.src = `/convenios/${cid}/imprimir?t=${Date.now()}`;
+}
+
+actualizarLabelCuentaConv();
+aplicarEstadoBloqueoConv();
 initFormConvenio();
 </script>
 {% endblock %}

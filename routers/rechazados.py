@@ -103,9 +103,9 @@ def _listar_carpeta(base):
 
 
 def _resolver_ruta_upload(path):
-    """Devuelve la ruta relativa a uploads/ para usar en el endpoint /uploads."""
+    """Devuelve la ruta relativa a uploads/ para usar en el endpoint /uploads/ver."""
     try:
-        return path.relative_to(um.UPLOADS).as_posix()
+        return path.relative_to(um.UPLOADS_DIR).as_posix()
     except Exception:
         return ""
 
@@ -114,11 +114,21 @@ def _resolver_ruta_upload(path):
 # LISTAR
 # ============================================================
 @router.get("", response_class=HTMLResponse)
-def listar(request: Request, mensaje: str = "", tab: str = "rechazados"):
+def listar(request: Request, mensaje: str = "", tab: str = ""):
     rechazados = _listar_carpeta(um.RECHAZADOS)
     sin_pdf = _listar_carpeta(um.SIN_PDF)
     duplicados = _listar_carpeta(um.DUPLICADOS)
 
+    if not tab:
+        if rechazados:
+            tab = "rechazados"
+        elif sin_pdf:
+            tab = "sin_pdf"
+        elif duplicados:
+            tab = "duplicados"
+        else:
+            tab = "rechazados"
+    
     # Para cada rechazado, intentar leer el XML (folio, uuid, fecha)
     conn = get_conn()
     for item in rechazados:
@@ -197,7 +207,7 @@ def ver_archivo(
         )
 
     ruta_rel = _resolver_ruta_upload(archivo)
-    return RedirectResponse(f"/uploads/{ruta_rel}", status_code=303)
+    return RedirectResponse(f"/uploads/ver/{ruta_rel}", status_code=303)
 
 
 # ============================================================

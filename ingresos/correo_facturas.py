@@ -10,14 +10,14 @@ from email.header import decode_header
 from pathlib import Path
 from datetime import datetime
 
-
 IMAP_SERVER = "imap.gmail.com"
 IMAP_PORT = 993
 
-from shared.rutas import UPLOADS_DIR
-CARPETA_UPLOADS = UPLOADS_DIR / "ingresos"
-CARPETA_LOGS = UPLOADS_DIR / "logs"
-CARPETA_CACHE = UPLOADS_DIR / "correos_procesados.json"
+from shared.rutas import INGRESOS_DIR
+CARPETA_UPLOADS = INGRESOS_DIR
+CARPETA_LOGS = INGRESOS_DIR / "logs"
+CARPETA_CACHE = INGRESOS_DIR / "correos_procesados.json"
+
 
 def _ruta_log():
     CARPETA_LOGS.mkdir(parents=True, exist_ok=True)

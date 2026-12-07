@@ -84,8 +84,16 @@ def actualizar(
     fecha: str = Form(...),
     cliente: str = Form(...),
     mascota: str = Form(""),
-    recuperacion: str = Form(""),
+    recuperacion: str = Form("N/A"),
     fecha_entrega: str = Form(""),
+    # Sección 2: Pago del cliente en clínica
+    cliente_fecha_pago: str = Form(""),
+    cliente_monto_pago: float = Form(0),
+    cliente_tipo_pago: str = Form(""),
+    remision: str = Form(""),
+    factura: str = Form(""),
+    medico_responsable: str = Form(""),
+    # Sección 3: Datos externos (proveedor)
     total: float = Form(0),
     fecha_pago: str = Form(""),
     tipo_pago: str = Form(""),
@@ -98,41 +106,69 @@ def actualizar(
         tipo_pago = ""
         fecha_pago = ""
     elif fecha_pago and not tipo_pago:
-        raise HTTPException(400, "Para marcar como pagado debes seleccionar el Tipo de pago.")
+        raise HTTPException(400, "En Datos Externos: selecciona el Tipo de pago para marcar como pagado.")
     elif tipo_pago and not fecha_pago:
-        raise HTTPException(400, "Para marcar como pagado debes indicar la Fecha de pago.")
-
+        raise HTTPException(400, "En Datos Externos: indica la Fecha de pago para marcar como pagado.")
 
     conn = get_conn()
     try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(servicios_externos)").fetchall()}
+        for col, tipo_sql in (
+            ("cliente_fecha_pago", "TEXT DEFAULT ''"),
+            ("cliente_monto_pago", "REAL DEFAULT 0"),
+            ("cliente_tipo_pago", "TEXT DEFAULT ''"),
+            ("remision", "TEXT DEFAULT ''"),
+            ("factura", "TEXT DEFAULT ''"),
+            ("medico_responsable", "TEXT DEFAULT ''"),
+        ):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE servicios_externos ADD COLUMN {col} {tipo_sql}")
+
         verificar_semana_abierta(conn, "servicios_semanas", fecha)
 
-        if id:
-            original = conn.execute("SELECT fecha FROM servicios_externos WHERE id=?", (id,)).fetchone()
-            if original:
-                verificar_semana_abierta(conn, "servicios_semanas", original["fecha"])
-
+        if id and id > 0:
+            row_prev = conn.execute("SELECT fecha FROM servicios_externos WHERE id=?", (id,)).fetchone()
+            if row_prev and row_prev["fecha"] != fecha:
+                verificar_semana_abierta(conn, "servicios_semanas", row_prev["fecha"])
             conn.execute(
                 """UPDATE servicios_externos
-                   SET concepto=?, fecha=?, cliente=?, mascota=?, recuperacion=?,
-                       fecha_entrega=?, total=?, fecha_pago=?, tipo_pago=?, notas=?,
+                   SET concepto=?, fecha=?, cliente=?, mascota=?,
+                       recuperacion=?, fecha_entrega=?,
+                       cliente_fecha_pago=?, cliente_monto_pago=?, cliente_tipo_pago=?,
+                       remision=?, factura=?, medico_responsable=?,
+                       total=?, fecha_pago=?, tipo_pago=?, notas=?,
                        actualizado_en=CURRENT_TIMESTAMP
                    WHERE id=?""",
-                (concepto, fecha, cliente, mascota, recuperacion, fecha_entrega, total, fecha_pago, tipo_pago, notas, id),
+                (
+                    concepto.strip(), fecha.strip(), cliente.strip(), mascota.strip(),
+                    recuperacion.strip(), fecha_entrega.strip(),
+                    cliente_fecha_pago.strip(), float(cliente_monto_pago or 0), cliente_tipo_pago.strip(),
+                    remision.strip(), factura.strip(), medico_responsable.strip(),
+                    float(total or 0), fecha_pago, tipo_pago, notas.strip(),
+                    id,
+                ),
             )
         else:
-            cur = conn.execute(
+            conn.execute(
                 """INSERT INTO servicios_externos
-                   (concepto, fecha, cliente, mascota, recuperacion, fecha_entrega, total, fecha_pago, tipo_pago, notas)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (concepto, fecha, cliente, mascota, recuperacion, fecha_entrega, total, fecha_pago, tipo_pago, notas),
+                   (concepto, fecha, cliente, mascota, recuperacion, fecha_entrega,
+                    cliente_fecha_pago, cliente_monto_pago, cliente_tipo_pago,
+                    remision, factura, medico_responsable,
+                    total, fecha_pago, tipo_pago, notas)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    concepto.strip(), fecha.strip(), cliente.strip(), mascota.strip(),
+                    recuperacion.strip(), fecha_entrega.strip(),
+                    cliente_fecha_pago.strip(), float(cliente_monto_pago or 0), cliente_tipo_pago.strip(),
+                    remision.strip(), factura.strip(), medico_responsable.strip(),
+                    float(total or 0), fecha_pago, tipo_pago, notas.strip(),
+                ),
             )
-            id = cur.lastrowid  # type: ignore
+
         conn.commit()
     finally:
         conn.close()
-
-    return {"ok": True, "id": id}
+    return {"ok": True}
 
 
 @router.post("/eliminar")

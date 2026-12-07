@@ -93,10 +93,15 @@
 </div>
 
 {# Modal: Crear / Editar servicio #}
-{% call ui.modal("modal-servicio", "Registro de servicio externo", "md") %}
+{% call ui.modal("modal-servicio", "Registro de servicio externo", "lg") %}
     <form id="form-servicio" class="row g-2">
         <input type="hidden" name="id" id="serv-id" value="0">
-        <div class="col-6">
+
+        {# SECCIÓN 1: Datos del servicio y paciente #}
+        <div class="col-12">
+            <div class="fw-bold small text-uppercase text-primary border-bottom pb-1">1. Datos del servicio y paciente</div>
+        </div>
+        <div class="col-md-4">
             <label class="form-label small fw-bold">Concepto *</label>
             <select name="concepto" id="serv-concepto" required class="form-select form-select-sm">
                 {% for c in cfg.conceptos %}
@@ -104,19 +109,11 @@
                 {% endfor %}
             </select>
         </div>
-        <div class="col-6">
+        <div class="col-md-4">
             <label class="form-label small fw-bold">Fecha *</label>
             <input type="date" name="fecha" id="serv-fecha" required class="form-control form-control-sm">
         </div>
-        <div class="col-6">
-            <label class="form-label small fw-bold">Cliente *</label>
-            <input type="text" name="cliente" id="serv-cliente" required class="form-control form-control-sm">
-        </div>
-        <div class="col-6">
-            <label class="form-label small">Mascota</label>
-            <input type="text" name="mascota" id="serv-mascota" class="form-control form-control-sm">
-        </div>
-        <div class="col-6">
+        <div class="col-md-4">
             <label class="form-label small">Con recuperación</label>
             <select name="recuperacion" id="serv-recuperacion" class="form-select form-select-sm">
                 <option value="N/A">N/A</option>
@@ -124,20 +121,68 @@
                 <option value="Sí">Sí</option>
             </select>
         </div>
-        <div class="col-6">
-            <label class="form-label small">Fecha entrega</label>
-            <input type="date" name="fecha_entrega" id="serv-fecha-entrega" class="form-control form-control-sm">
+        <div class="col-md-6">
+            <label class="form-label small fw-bold">Cliente *</label>
+            <input type="text" name="cliente" id="serv-cliente" required class="form-control form-control-sm">
         </div>
-        <div class="col-4">
-            <label class="form-label small fw-bold">Total *</label>
+        <div class="col-md-6">
+            <label class="form-label small">Mascota</label>
+            <input type="text" name="mascota" id="serv-mascota" class="form-control form-control-sm">
+        </div>
+
+        {# SECCIÓN 2: Cobro al cliente en clínica (Baalak / Prado) #}
+        <div class="col-12 mt-3">
+            <div class="fw-bold small text-uppercase text-success border-bottom pb-1">2. Cobro al cliente en clínica</div>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Fecha pago cliente</label>
+            <input type="date" name="cliente_fecha_pago" id="serv-cli-fecha-pago" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Monto pagado cliente ($)</label>
+            <input type="text" inputmode="decimal" name="cliente_monto_pago" id="serv-cli-monto-pago" placeholder="0.00" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Tipo pago cliente</label>
+            <select name="cliente_tipo_pago" id="serv-cli-tipo-pago" class="form-select form-select-sm">
+                <option value="">Sin cobro / Pendiente</option>
+                {% for tp in cfg.tipos_pago %}
+                <option value="{{ tp }}">{{ tp }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Remisión</label>
+            <input type="text" name="remision" id="serv-remision" placeholder="Albarán" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Factura</label>
+            <input type="text" name="factura" id="serv-factura" placeholder="Folio factura" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Médico responsable</label>
+            <select name="medico_responsable" id="serv-medico" class="form-select form-select-sm">
+                <option value="">— Seleccionar médico —</option>
+                {% for m in cfg.get('medicos', []) %}
+                <option value="{{ m }}">{{ m }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        {# SECCIÓN 3: Datos externos (Pago al proveedor y entrega) #}
+        <div class="col-12 mt-3">
+            <div class="fw-bold small text-uppercase text-warning-emphasis border-bottom pb-1">3. Datos externos (Proveedor y entrega)</div>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-bold">Costo externo / se debe ($) *</label>
             <input type="text" inputmode="decimal" name="total" id="serv-total" required class="form-control form-control-sm">
         </div>
-        <div class="col-4">
-            <label class="form-label small">Fecha pago</label>
+        <div class="col-md-3">
+            <label class="form-label small">Fecha pago proveedor</label>
             <input type="date" name="fecha_pago" id="serv-fecha-pago" class="form-control form-control-sm">
         </div>
-        <div class="col-4">
-            <label class="form-label small">Tipo pago</label>
+        <div class="col-md-3">
+            <label class="form-label small">Tipo pago proveedor</label>
             <select name="tipo_pago" id="serv-tipo-pago" class="form-select form-select-sm" onchange="alCambiarTipoPagoServ(this.value)">
                 <option value="">Pendiente</option>
                 {% for tp in cfg.tipos_pago %}
@@ -145,10 +190,15 @@
                 {% endfor %}
             </select>
         </div>
+        <div class="col-md-3">
+            <label class="form-label small">Fecha entrega</label>
+            <input type="date" name="fecha_entrega" id="serv-fecha-entrega" class="form-control form-control-sm">
+        </div>
         <div class="col-12">
             <label class="form-label small">Notas</label>
             <input type="text" name="notas" id="serv-notas" class="form-control form-control-sm">
         </div>
+
         <div class="col-12 d-flex justify-content-between align-items-center gap-2 mt-3">
             <button type="button" class="btn btn-sm btn-outline-danger d-none" id="btn-eliminar-serv" onclick="eliminarServicioModal()">
                 <i class="ti ti-trash me-1"></i>Eliminar
@@ -156,28 +206,6 @@
             <div class="ms-auto d-flex gap-2">
                 <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-serv">Guardar</button>
             </div>
-        </div>
-    </form>
-{% endcall %}
-
-{# Modal: Marcar pagado rápido #}
-{% call ui.modal("modal-pagar-serv", "Marcar servicio como pagado", "sm") %}
-    <form id="form-pagar-serv" class="row g-2">
-        <input type="hidden" name="id" id="pagar-serv-id">
-        <div class="col-6">
-            <label class="form-label small fw-bold">Fecha de pago *</label>
-            <input type="date" name="fecha_pago" id="pagar-serv-fecha" required class="form-control form-control-sm">
-        </div>
-        <div class="col-6">
-            <label class="form-label small fw-bold">Forma de pago *</label>
-            <select name="tipo_pago" required class="form-select form-select-sm">
-                {% for tp in cfg.tipos_pago %}
-                <option value="{{ tp }}">{{ tp }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
-            <button type="submit" class="btn btn-sm btn-outline-success">Confirmar pago</button>
         </div>
     </form>
 {% endcall %}
@@ -331,6 +359,13 @@ function abrirModalServicio(reg = null) {
     document.getElementById("serv-tipo-pago").value = reg ? (reg.tipo_pago || "") : "";
     document.getElementById("serv-notas").value = reg ? (reg.notas || "") : "";
 
+    document.getElementById("serv-cli-fecha-pago").value = reg ? (reg.cliente_fecha_pago || "") : "";
+    document.getElementById("serv-cli-monto-pago").value = reg && reg.cliente_monto_pago ? reg.cliente_monto_pago : "";
+    document.getElementById("serv-cli-tipo-pago").value = reg ? (reg.cliente_tipo_pago || "") : "";
+    document.getElementById("serv-remision").value = reg ? (reg.remision || "") : "";
+    document.getElementById("serv-factura").value = reg ? (reg.factura || "") : "";
+    document.getElementById("serv-medico").value = reg ? (reg.medico_responsable || "") : "";
+
     const btnDel = document.getElementById("btn-eliminar-serv");
     if (btnDel) btnDel.classList.toggle("d-none", !reg || !reg.id);
 
@@ -369,6 +404,7 @@ document.getElementById("form-servicio").addEventListener("submit", async (e) =>
     const btn = document.getElementById("btn-guardar-serv");
     const fd = new FormData(e.target);
     fd.set("total", String(parseFloat(String(fd.get("total") || "0").replace(/,/g, "")) || 0));
+    fd.set("cliente_monto_pago", String(parseFloat(String(fd.get("cliente_monto_pago") || "0").replace(/,/g, "")) || 0));
 
     try {
         await VetUI.api("/servicios_externos/actualizar", { method: "POST", body: fd }, btn);
