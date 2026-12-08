@@ -320,7 +320,7 @@ def pdf_corte(anio: int, semana: int):
         conn.close()
 
     buf = generar_pdf_corte(anio, semana, data["dias"], data["datos"], totales)
-    filename = f"Corte_Semanal_{anio}_W{semana:02d}.pdf"
+    filename = nombre_archivo(data["dias"]).replace(".xlsx", ".pdf")
     return StreamingResponse(
         buf,
         media_type="application/pdf",

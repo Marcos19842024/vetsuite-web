@@ -444,8 +444,10 @@ function abrirArbolCorte() {
 }
 
 function descargarExcelYPdfCorte() {
-    const urlExcel = `/corte_semanal/excel?anio=${{ anio }}&semana=${{ semana }}`;
-    const urlPdf = `/corte_semanal/pdf?anio=${{ anio }}&semana=${{ semana }}`;
+    const anio = "{{ anio }}".replace(/\D/g, "");
+    const semana = "{{ semana }}".replace(/\D/g, "");
+    const urlExcel = `/corte_semanal/excel?anio=${anio}&semana=${semana}`;
+    const urlPdf = `/corte_semanal/pdf?anio=${anio}&semana=${semana}`;
 
     const aExcel = document.createElement("a");
     aExcel.href = urlExcel;
