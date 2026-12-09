@@ -82,8 +82,15 @@ def _expandir(texto: str) -> str:
 # ============================================================
 
 def _leer_encabezado(ws) -> list[str]:
-    """Devuelve la primera fila no vacía como lista de strings normalizados."""
-    for row in ws.iter_rows(min_row=1, max_row=5, values_only=True):
+    """Busca la fila de encabezados dentro de las primeras 15 filas."""
+    for row in ws.iter_rows(min_row=1, max_row=15, values_only=True):
+        if not row:
+            continue
+        celdas = [str(c).strip().upper() if c is not None else "" for c in row]
+        h = set(celdas)
+        if ("PROPIETARIO" in h or "CLIENTE" in h) and len([x for x in celdas if x]) >= 3:
+            return celdas
+    for row in ws.iter_rows(min_row=1, max_row=15, values_only=True):
         if row and any(c is not None for c in row):
             return [str(c).strip().upper() if c is not None else "" for c in row]
     return []
@@ -94,17 +101,24 @@ def _detectar_tipo_hoja(headers: list[str]) -> Optional[str]:
     Devuelve 'citas', 'vacunas' o None según las columnas presentes.
     """
     h = set(headers)
+    texto_headers = " ".join(headers)
 
     # Citas: PROPIETARIO + (INICIO o TIPO VISITA o ASUNTO)
     if "PROPIETARIO" in h and ("INICIO" in h or "TIPO VISITA" in h or "ASUNTO" in h):
         return "citas"
 
-    # Vacunas: TIPO DE RECORDATORIO + VACUNA (o PRÓXIMA FECHA)
-    if "TIPO DE RECORDATORIO" in h and ("VACUNA" in h or "PRÓXIMA FECHA" in h or "PROXIMA FECHA" in h):
-        return "vacunas"
-
-    # Alias por si el cliente exporta con otros nombres
-    if "CLIENTE" in h and ("MASCOTA" in h) and ("VACUNA" in h or "PRÓXIMA FECHA" in h or "PROXIMA FECHA" in h):
+    # Vacunas: cualquier combinación de cliente/propietario + mascota + vacuna/recordatorio/próxima fecha
+    tiene_cliente = ("CLIENTE" in h or "PROPIETARIO" in h)
+    tiene_mascota = ("MASCOTA" in h or "ANIMAL" in h or "PACIENTE" in h)
+    tiene_vacuna = (
+        "TIPO DE RECORDATORIO" in h
+        or "VACUNA" in h
+        or "PRÓXIMA FECHA" in h
+        or "PROXIMA FECHA" in h
+        or "RECORDATORIO" in texto_headers
+        or "VACUNA" in texto_headers
+    )
+    if tiene_cliente and tiene_mascota and tiene_vacuna:
         return "vacunas"
 
     return None

@@ -32,6 +32,7 @@
 <div class="vet-toolbar">
     <div class="vet-toolbar-grupo">
         {{ ui.boton("Descargar del SAT", "ti-cloud-download", "btn-outline-primary", onclick="VetUI.abrirModal('modal-sat')") }}
+        {{ ui.boton("Subir XML/PDF", "ti-upload", "btn-outline-secondary", onclick="VetUI.abrirModal('modal-subir-egreso')") }}
         {% if solicitud_pendiente %}
         {{ ui.boton("Retomar solicitud SAT", "ti-refresh", "btn-outline-warning", id="btn-retomar-sat", onclick="retomarSolicitudSat(this)") }}
         {% endif %}
@@ -213,6 +214,24 @@
             <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-sm btn-outline-primary">Guardar configuración</button>
             </div>
+        </div>
+    </form>
+{% endcall %}
+
+{# Modal: Subir XML/PDF manualmente #}
+{% call ui.modal("modal-subir-egreso", "Cargar facturas de Egresos (XML / PDF)", "md") %}
+    <form action="/egresos/subir" method="post" enctype="multipart/form-data" class="row g-2">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Selecciona uno o varios archivos XML (y sus PDF opcionales) *</label>
+            <input type="file" name="files" accept=".xml,.pdf" multiple required class="form-control form-control-sm">
+            <div class="form-text small">
+                El sistema detectará automáticamente el proveedor, sucursal, método de pago (PUE/PPD) y evitará duplicados por UUID.
+            </div>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-primary">
+                <i class="ti ti-upload me-1"></i>Procesar facturas
+            </button>
         </div>
     </form>
 {% endcall %}

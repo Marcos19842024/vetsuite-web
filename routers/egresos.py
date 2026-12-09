@@ -342,6 +342,39 @@ def retomar_solicitud():
     return JSONResponse({"job_id": job_id})
 
 
+@router.post("/subir")
+async def subir_archivos_egresos(files: list[UploadFile] = File(...)):
+    if not files:
+        return RedirectResponse("/egresos?resumen=No se seleccionaron archivos", status_code=303)
+
+    carpeta_tmp = Path(tempfile.mkdtemp(prefix="egresos_manual_"))
+    guardados = 0
+    try:
+        for f in files:
+            nombre = Path(f.filename or "").name
+            if not nombre:
+                continue
+            if Path(nombre).suffix.lower() not in (".xml", ".pdf"):
+                continue
+            destino = carpeta_tmp / nombre
+            with open(destino, "wb") as out:
+                shutil.copyfileobj(f.file, out)
+            if destino.suffix.lower() == ".xml":
+                guardados += 1
+
+        if guardados == 0:
+            return RedirectResponse("/egresos?resumen=Debes seleccionar al menos un archivo .xml", status_code=303)
+
+        facturas = sat.procesar_xmls(carpeta_tmp)
+        res_ingesta = sat.ingestar_facturas_sat(facturas, mover_origen=True)
+        resumen = res_ingesta.get("resumen", f"Procesados {guardados} XML(s)")
+        return RedirectResponse(f"/egresos?resumen={resumen}", status_code=303)
+    except Exception as e:
+        return RedirectResponse(f"/egresos?resumen=Error al procesar archivos: {e}", status_code=303)
+    finally:
+        shutil.rmtree(carpeta_tmp, ignore_errors=True)
+
+
 @router.post("/cambiar-sucursal/{uuid}")
 def cambiar_sucursal(uuid: str, sucursal_nueva: str = Form(...)):
     if sucursal_nueva not in em.SUCURSALES:
