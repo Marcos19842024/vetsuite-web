@@ -32,7 +32,7 @@
 <div class="vet-toolbar">
     <div class="vet-toolbar-grupo">
         {{ ui.boton("Descargar del SAT", "ti-cloud-download", "btn-outline-primary", onclick="VetUI.abrirModal('modal-sat')") }}
-        {{ ui.boton("Subir XML/PDF", "ti-upload", "btn-outline-secondary", onclick="VetUI.abrirModal('modal-subir-egreso')") }}
+        {{ ui.boton("Subir XML + PDF", "ti-upload", "btn-outline-primary", onclick="VetUI.abrirModal('modal-subir-egreso')") }}
         {% if solicitud_pendiente %}
         {{ ui.boton("Retomar solicitud SAT", "ti-refresh", "btn-outline-warning", id="btn-retomar-sat", onclick="retomarSolicitudSat(this)") }}
         {% endif %}
