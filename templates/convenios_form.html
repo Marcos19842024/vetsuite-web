@@ -30,6 +30,9 @@
             <option value="{{ est }}" {% if conv.estado == est %}selected{% endif %}>Estado: {{ est | capitalize }}</option>
             {% endfor %}
         </select>
+        <button type="button" class="btn btn-sm btn-outline-info" onclick="abrirModalDocsConvenio(false)">
+            <i class="ti ti-folder me-1"></i>Expediente (<span id="badge-docs-conv">0</span>)
+        </button>
         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="imprimirConvenioDirecto({{ conv.id }})">
             <i class="ti ti-printer me-1"></i>Imprimir
         </button>
@@ -194,6 +197,33 @@
         </div>
     </div>
 </div>
+
+{% if conv %}
+{% call ui.modal("modal-docs-convenio", "Expediente Digital del Cliente — " ~ conv.folio, "md") %}
+    <form id="form-docs-convenio" class="row g-2">
+        <input type="hidden" id="doc-conv-marcar-firmado" name="marcar_firmado" value="0">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Convenio firmado escaneado (PDF / Imagen)</label>
+            <input type="file" name="doc_firmado" id="inp-doc-firmado" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-sm">
+        </div>
+        <div class="col-12">
+            <label class="form-label small fw-bold">Otros documentos (INE / Credencial de elector, comprobantes, etc.)</label>
+            <input type="file" name="otros_docs" id="inp-otros-docs" accept=".pdf,.jpg,.jpeg,.png" multiple class="form-control form-control-sm">
+            <div class="form-text small">Puedes seleccionar varios archivos a la vez. Se guardarán en <code>uploads/convenios/</code>.</div>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-2">
+            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-subir-docs-conv">
+                <i class="ti ti-upload me-1"></i>Guardar documentos
+            </button>
+        </div>
+    </form>
+
+    <hr class="my-3">
+    <div class="fw-bold small mb-2">Archivos guardados en el expediente</div>
+    <div id="lista-docs-convenio" class="small text-muted">Cargando archivos...</div>
+{% endcall %}
+{% endif %}
+
 {% endblock %}
 
 {% block scripts %}
@@ -472,6 +502,89 @@ function imprimirConvenioDirecto(cid) {
     };
     frame.src = `/convenios/${cid}/imprimir?t=${Date.now()}`;
 }
+
+const ESTADO_INICIAL_CONV = "{{ conv.estado if conv else 'borrador' }}";
+
+function alCambiarEstadoConvenio(nuevoEstado) {
+    if (nuevoEstado === "firmado") {
+        abrirModalDocsConvenio(true);
+        return;
+    }
+    cambiarEstadoConvenio(nuevoEstado);
+}
+
+async function abrirModalDocsConvenio(desdeFirmado = false) {
+    if (!CONV_ID) return;
+    document.getElementById("doc-conv-marcar-firmado").value = desdeFirmado ? "1" : "0";
+    VetUI.abrirModal("modal-docs-convenio");
+    await cargarDocsConvenio();
+    if (desdeFirmado) {
+        // Abre automáticamente el explorador de archivos para el documento firmado
+        setTimeout(() => document.getElementById("inp-doc-firmado")?.click(), 250);
+    }
+}
+
+function cancelarModalDocsConv() {
+    if (document.getElementById("doc-conv-marcar-firmado")?.value === "1") {
+        const sel = document.getElementById("select-estado-conv");
+        if (sel) sel.value = ESTADO_INICIAL_CONV;
+    }
+    VetUI.cerrarModal("modal-docs-convenio");
+}
+
+async function cargarDocsConvenio() {
+    if (!CONV_ID) return;
+    try {
+        const res = await VetUI.api(`/convenios/${CONV_ID}/documentos`);
+        const lista = res.archivos || [];
+        const badge = document.getElementById("badge-docs-conv");
+        if (badge) badge.textContent = lista.length;
+
+        const cont = document.getElementById("lista-docs-convenio");
+        if (!cont) return;
+        cont.innerHTML = lista.map((a) => `
+            <div class="d-flex justify-content-between align-items-center border rounded px-2 py-1 mb-1">
+                <a href="${a.url}" target="_blank" class="text-decoration-none fw-semibold">
+                    <i class="ti ti-file-text me-1"></i>${VetUI.escapeHtml(a.nombre)}
+                    <span class="text-muted fw-normal">(${a.tamano_kb} KB)</span>
+                </a>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="eliminarDocConvenio('${encodeURIComponent(a.nombre)}')">
+                    <i class="ti ti-trash"></i>
+                </button>
+            </div>`).join("") || '<div class="text-muted">Aún no hay documentos adjuntos para este cliente.</div>';
+    } catch (_) {}
+}
+
+document.getElementById("form-docs-convenio")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-subir-docs-conv");
+    const fd = new FormData(e.target);
+    try {
+        const res = await VetUI.api(`/convenios/${CONV_ID}/documentos`, { method: "POST", body: fd }, btn);
+        if (!res) return;
+        document.getElementById("inp-doc-firmado").value = "";
+        document.getElementById("inp-otros-docs").value = "";
+        document.getElementById("doc-conv-marcar-firmado").value = "0";
+        VetUI.toast("Documentos guardados en el expediente", "ok");
+        await cargarDocsConvenio();
+        setTimeout(() => location.reload(), 900);
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+});
+
+async function eliminarDocConvenio(nombreEnc) {
+    if (!confirm("¿Eliminar este documento del expediente?")) return;
+    try {
+        await VetUI.api(`/convenios/${CONV_ID}/documentos/${nombreEnc}`, { method: "DELETE" });
+        VetUI.toast("Documento eliminado", "ok");
+        await cargarDocsConvenio();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+if (CONV_ID) cargarDocsConvenio();
 
 actualizarLabelCuentaConv();
 aplicarEstadoBloqueoConv();

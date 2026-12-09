@@ -3,9 +3,12 @@
 from __future__ import annotations
 import datetime
 import io
+from pathlib import Path
+import re
+import shutil
 import traceback
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from openpyxl import Workbook
 
@@ -25,12 +28,13 @@ from shared.arbol import construir_arbol
 from shared.db import get_conn
 from shared.excel_styles import FORMATO_MONEDA, autoajustar_columnas, estilizar_encabezado
 from shared.json_store import leer_json
-from shared.rutas import CONVENIOS_CONFIG
+from shared.rutas import CONVENIOS_CONFIG, CONVENIOS_DIR
 from shared.templates_shared import templates
 
 router = APIRouter(prefix="/convenios", tags=["convenios"])
 
 ESTADOS_VALIDOS = ("borrador", "impreso", "firmado", "pagado", "cancelado")
+
 TRANSICIONES_PERMITIDAS = {
     "borrador":  {"impreso", "firmado", "cancelado"},
     "impreso":   {"firmado", "borrador", "cancelado"},
@@ -38,15 +42,27 @@ TRANSICIONES_PERMITIDAS = {
     "pagado":    set(),
     "cancelado": set(),
 }
+
 ESTADO_LABEL = {
     "borrador": "Borrador", "impreso": "Impreso", "firmado": "Firmado",
     "pagado": "Pagado", "cancelado": "Cancelado",
 }
 
 
+def _limpiar_nombre(texto: str) -> str:
+    s = re.sub(r"[^\w\s\-]", "", (texto or "").strip())
+    return re.sub(r"\s+", "_", s).strip("_") or "ARCHIVO"
+
+
+def _carpeta_expediente_convenio(conv: dict) -> Path:
+    folio = _limpiar_nombre(str(conv.get("folio") or f"CONV_{conv['id']}"))
+    prop = _limpiar_nombre(str(conv.get("propietario") or "CLIENTE"))[:45]
+    return CONVENIOS_DIR / f"{folio}_{prop}"
+
+
 def _cfg() -> dict:
     return leer_json(CONVENIOS_CONFIG, {"clinica": {}, "alertas": {"dias_por_vencer": 3}, "seguridad": {}})
-
+    
 
 def _validar_transicion(conn, cid: int, actual: str, nuevo: str) -> tuple[bool, str]:
     if nuevo not in ESTADOS_VALIDOS:
@@ -490,3 +506,95 @@ async def verificar_password_endpoint(request: Request):
     if verificar_password(data.get("password", "")):
         return JSONResponse({"ok": True})
     return JSONResponse({"ok": False, "error": "Contraseña incorrecta."}, status_code=401)
+
+
+@router.get("/{cid}/documentos")
+def listar_documentos_convenio(cid: int):
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT id, folio, propietario FROM convenios WHERE id=?", (cid,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(404, "Convenio no encontrado")
+
+    carpeta = _carpeta_expediente_convenio(dict(row))
+    archivos = []
+    if carpeta.exists():
+        for f in sorted(carpeta.iterdir()):
+            if f.is_file() and not f.name.startswith("."):
+                rel = f.relative_to(CONVENIOS_DIR).as_posix()
+                archivos.append({
+                    "nombre": f.name,
+                    "url": f"/uploads/ver/{rel}",
+                    "tamano_kb": round(f.stat().st_size / 1024, 1),
+                })
+    return JSONResponse({"ok": True, "carpeta": carpeta.name, "archivos": archivos})
+
+
+@router.post("/{cid}/documentos")
+async def subir_documentos_convenio(
+    cid: int,
+    marcar_firmado: str = Form("0"),
+    doc_firmado: UploadFile = File(None),
+    otros_docs: list[UploadFile] = File(default=[]),
+):
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT id, folio, propietario, estado FROM convenios WHERE id=?", (cid,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Convenio no encontrado")
+
+        conv = dict(row)
+        carpeta = _carpeta_expediente_convenio(conv)
+        carpeta.mkdir(parents=True, exist_ok=True)
+
+        subidos = 0
+        if doc_firmado and doc_firmado.filename:
+            ext = Path(doc_firmado.filename).suffix.lower() or ".pdf"
+            dest = carpeta / f"01_Convenio_Firmado{ext}"
+            with open(dest, "wb") as out:
+                shutil.copyfileobj(doc_firmado.file, out)
+            subidos += 1
+
+        for f in otros_docs:
+            if not f or not f.filename:
+                continue
+            nombre_limpio = _limpiar_nombre(Path(f.filename).stem) + Path(f.filename).suffix.lower()
+            dest = carpeta / nombre_limpio
+            contador = 1
+            while dest.exists():
+                dest = carpeta / f"{Path(nombre_limpio).stem}_{contador}{Path(nombre_limpio).suffix}"
+                contador += 1
+            with open(dest, "wb") as out:
+                shutil.copyfileobj(f.file, out)
+            subidos += 1
+
+        if marcar_firmado == "1":
+            conn.execute(
+                "UPDATE convenios SET estado='firmado', actualizado_en=CURRENT_TIMESTAMP WHERE id=?",
+                (cid,),
+            )
+            conn.commit()
+
+        return JSONResponse({"ok": True, "subidos": subidos, "carpeta": str(carpeta)})
+    finally:
+        conn.close()
+
+
+@router.delete("/{cid}/documentos/{nombre}")
+def borrar_documento_convenio(cid: int, nombre: str):
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT id, folio, propietario FROM convenios WHERE id=?", (cid,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(404, "Convenio no encontrado")
+
+    carpeta = _carpeta_expediente_convenio(dict(row)).resolve()
+    archivo = (carpeta / Path(nombre).name).resolve()
+    if archivo.parent != carpeta or not archivo.exists():
+        raise HTTPException(404, "Archivo no encontrado")
+    archivo.unlink()
+    return JSONResponse({"ok": True})
