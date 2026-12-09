@@ -9,7 +9,7 @@ import shutil
 import traceback
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from openpyxl import Workbook
 
 from core.convenios.helpers import (
@@ -523,13 +523,29 @@ def listar_documentos_convenio(cid: int):
     if carpeta.exists():
         for f in sorted(carpeta.iterdir()):
             if f.is_file() and not f.name.startswith("."):
-                rel = f.relative_to(CONVENIOS_DIR).as_posix()
                 archivos.append({
                     "nombre": f.name,
-                    "url": f"/uploads/ver/{rel}",
+                    "url": f"/convenios/{cid}/documentos/{f.name}",
                     "tamano_kb": round(f.stat().st_size / 1024, 1),
                 })
     return JSONResponse({"ok": True, "carpeta": carpeta.name, "archivos": archivos})
+
+
+@router.get("/{cid}/documentos/{nombre}")
+def ver_documento_convenio(cid: int, nombre: str):
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT id, folio, propietario FROM convenios WHERE id=?", (cid,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(404, "Convenio no encontrado")
+
+    carpeta = _carpeta_expediente_convenio(dict(row)).resolve()
+    archivo = (carpeta / Path(nombre).name).resolve()
+    if archivo.parent != carpeta or not archivo.exists():
+        raise HTTPException(404, "Archivo no encontrado")
+    return FileResponse(archivo)
 
 
 @router.post("/{cid}/documentos")
