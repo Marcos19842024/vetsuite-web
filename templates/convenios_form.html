@@ -203,13 +203,18 @@
     <form id="form-docs-convenio" class="row g-2">
         <input type="hidden" id="doc-conv-marcar-firmado" name="marcar_firmado" value="0">
         <div class="col-12">
-            <label class="form-label small fw-bold">Convenio firmado escaneado (PDF / Imagen)</label>
-            <input type="file" name="doc_firmado" id="inp-doc-firmado" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-sm">
+            <label class="form-label small fw-bold">Convenio firmado escaneado (PDF, foto o documento)</label>
+            <input type="file" name="doc_firmado" id="inp-doc-firmado"
+                   accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.bmp,.tiff,.doc,.docx,image/*"
+                   class="form-control form-control-sm"
+                   multiple class="form-control form-control-sm">
         </div>
         <div class="col-12">
             <label class="form-label small fw-bold">Otros documentos (INE / Credencial de elector, comprobantes, etc.)</label>
-            <input type="file" name="otros_docs" id="inp-otros-docs" accept=".pdf,.jpg,.jpeg,.png" multiple class="form-control form-control-sm">
-            <div class="form-text small">Puedes seleccionar varios archivos a la vez. Se guardarán en <code>uploads/convenios/</code>.</div>
+            <input type="file" name="otros_docs" id="inp-otros-docs"
+                   accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.bmp,.tiff,.doc,.docx,image/*"
+                   multiple class="form-control form-control-sm">
+            <div class="form-text small">Acepta PDF, fotos (JPG, PNG, HEIC, WEBP) y Word. Puedes seleccionar varios a la vez.</div>
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 mt-2">
             <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-subir-docs-conv">

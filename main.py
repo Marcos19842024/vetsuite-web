@@ -23,6 +23,7 @@ from routers import (
     recordatorios,
     servicios_externos,
     uploads,
+    rh
 )
 from shared.db import init_db
 from shared.jobs_convenios import iniciar as iniciar_job_convenios
@@ -108,6 +109,7 @@ for router_modulo in (
     rechazados.router,
     uploads.router,
     admin_ips.router,
+    rh.router,
 ):
     app.include_router(router_modulo)
 

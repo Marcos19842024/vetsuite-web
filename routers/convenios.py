@@ -312,6 +312,29 @@ async def guardar(request: Request):
             if pid not in enviados and (not p["efectuado"] or desbloqueado_ok):
                 conn.execute("DELETE FROM convenios_pagos WHERE id=?", (pid,))
 
+        row_guardado = conn.execute(
+            "SELECT id, folio, propietario FROM convenios WHERE id=?", (cid,)
+        ).fetchone()
+
+        if row_guardado:
+            carpeta_nueva = _carpeta_expediente_convenio(dict(row_guardado))
+            
+            desbloqueado_ok = False
+            conv_actual = None
+            if cid:
+                conv_actual = conn.execute("SELECT estado, monto_total, fecha, propietario, mascota FROM convenios WHERE id=?", (cid,)).fetchone()
+
+            # Si al editar cambió el nombre del propietario y ya existía carpeta anterior, la renombramos
+            if cid and conv_actual and conv_actual["propietario"] != row_guardado["propietario"]:
+                carpeta_vieja = _carpeta_expediente_convenio({
+                    "id": cid,
+                    "folio": row_guardado["folio"],
+                    "propietario": conv_actual["propietario"],
+                })
+                if carpeta_vieja.exists() and not carpeta_nueva.exists():
+                    carpeta_vieja.rename(carpeta_nueva)
+            carpeta_nueva.mkdir(parents=True, exist_ok=True)
+
         conn.commit()
         return JSONResponse({"ok": True, "id": cid})
     except Exception as e:
@@ -405,6 +428,12 @@ async def eliminar(cid: int):
             return JSONResponse({"ok": False, "error": "Solo se pueden eliminar convenios en borrador."}, status_code=409)
         conn.execute("DELETE FROM convenios_pagos WHERE convenio_id=?", (cid,))
         conn.execute("DELETE FROM convenios WHERE id=?", (cid,))
+        row_del = conn.execute(
+            "SELECT id, folio, propietario FROM convenios WHERE id=?", (cid,)
+        ).fetchone()
+        if row_del:
+            shutil.rmtree(_carpeta_expediente_convenio(dict(row_del)), ignore_errors=True)
+
         conn.commit()
         return JSONResponse({"ok": True})
     finally:
@@ -552,7 +581,7 @@ def ver_documento_convenio(cid: int, nombre: str):
 async def subir_documentos_convenio(
     cid: int,
     marcar_firmado: str = Form("0"),
-    doc_firmado: UploadFile = File(None),
+    doc_firmado: list[UploadFile] = File(default=[]),
     otros_docs: list[UploadFile] = File(default=[]),
 ):
     conn = get_conn()
@@ -566,11 +595,18 @@ async def subir_documentos_convenio(
         carpeta.mkdir(parents=True, exist_ok=True)
 
         subidos = 0
-        if doc_firmado and doc_firmado.filename:
-            ext = Path(doc_firmado.filename).suffix.lower() or ".pdf"
-            dest = carpeta / f"01_Convenio_Firmado{ext}"
+        for idx, f in enumerate(doc_firmado, 1):
+            if not f or not f.filename:
+                continue
+            ext = Path(f.filename).suffix.lower() or ".pdf"
+            sufijo = f"_{idx}" if len(doc_firmado) > 1 else ""
+            dest = carpeta / f"01_Convenio_Firmado{sufijo}{ext}"
+            contador = 1
+            while dest.exists():
+                dest = carpeta / f"01_Convenio_Firmado{sufijo}_{contador}{ext}"
+                contador += 1
             with open(dest, "wb") as out:
-                shutil.copyfileobj(doc_firmado.file, out)
+                shutil.copyfileobj(f.file, out)
             subidos += 1
 
         for f in otros_docs:

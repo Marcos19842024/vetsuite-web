@@ -1,0 +1,350 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Recursos Humanos — VetSuite Web{% endblock %}
+
+{% block content %}
+{% set badges = [
+    {"texto": "Activos: 0", "clase": "bg-primary", "id": "badge-rh-activos"},
+    {"texto": "Saldo Banco Horas: 0 hrs", "clase": "bg-success", "id": "badge-rh-horas"},
+    {"texto": "Documentos: 0", "clase": "bg-secondary", "id": "badge-rh-docs"},
+] %}
+
+{{ ui.header("Recursos Humanos", "Banco de horas extras, actas, comunicados y roles semanales (sincronizado con Supabase)", badges) }}
+
+<div class="vet-toolbar">
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Actualizar", "ti-refresh", "btn-outline-primary", id="btn-sync-rh", onclick="cargarDatosRh(this)") }}
+        <div class="btn-group btn-group-sm" id="nav-semana-rh">
+            <button type="button" class="btn btn-outline-secondary" onclick="cambiarSemanaRh(-1)" title="Semana anterior">
+                <i class="ti ti-chevron-left"></i>
+            </button>
+            <span class="btn btn-outline-secondary disabled fw-semibold" id="lbl-semana-rh">W{{ "%02d"|format(semana) }} · {{ rango_legible }}</span>
+            <button type="button" class="btn btn-outline-secondary" onclick="cambiarSemanaRh(1)" title="Semana siguiente">
+                <i class="ti ti-chevron-right"></i>
+            </button>
+        </div>
+    </div>
+    <div class="vet-toolbar-grupo">
+        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success", id="btn-excel-rh", onclick="exportarExcelRh()") }}
+    </div>
+</div>
+
+<ul class="nav nav-tabs mb-3" id="tabs-rh">
+    <li class="nav-item">
+        <button type="button" class="nav-link py-1 px-3 small active" onclick="cambiarTabRh('horas', this)">
+            <i class="ti ti-clock-hour-4 me-1"></i>Banco de Horas
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRh('docs', this)">
+            <i class="ti ti-file-certificate me-1"></i>Reportes y Actas
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRh('roles', this)">
+            <i class="ti ti-calendar-user me-1"></i>Roles de Trabajo
+        </button>
+    </li>
+</ul>
+
+{# TAB 1: BANCO DE HORAS #}
+<div id="panel-rh-horas">
+    <div class="row g-3">
+        <div class="col-lg-5">
+            <div class="card tabla-full">
+                <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                    <span class="fw-bold small">Saldo por Colaborador</span>
+                    <input type="text" id="buscador-rh-saldos" placeholder="Filtrar..." class="form-control form-control-sm" style="width: 150px;" oninput="renderizarBancoHoras()">
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-hover vet-tabla align-middle">
+                        <thead>
+                            <tr>
+                                <th>Colaborador</th>
+                                <th class="text-end">Acum.</th>
+                                <th class="text-end">Canj.</th>
+                                <th class="text-end">Saldo</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-rh-saldos">
+                            <tr><td colspan="4" class="text-center text-muted py-4">Cargando datos de Supabase...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card tabla-full">
+                <div class="card-header py-2 d-flex justify-content-between align-items-center gap-2">
+                    <span class="fw-bold small">Historial de Movimientos</span>
+                    <select id="filtro-emp-horas" class="form-select form-select-sm" style="width: 210px;" onchange="renderizarBancoHoras()">
+                        <option value="">Todos los colaboradores</option>
+                    </select>
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-hover vet-tabla align-middle">
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Colaborador</th>
+                                <th>Tipo</th>
+                                <th class="text-end">Horas</th>
+                                <th>Motivo</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-rh-movs">
+                            <tr><td colspan="5" class="text-center text-muted py-4">Cargando movimientos...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{# TAB 2: REPORTES, ACTAS Y COMUNICADOS #}
+<div id="panel-rh-docs" class="d-none">
+    <div class="card tabla-full">
+        <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-bold small">Actas Administrativas, Comunicados y Reportes (doble clic para detalle)</span>
+            <div class="d-flex gap-2">
+                <select id="filtro-tipo-doc" class="form-select form-select-sm" style="width: 180px;" onchange="renderizarDocsRh()">
+                    <option value="">Todos los tipos</option>
+                </select>
+                <input type="text" id="buscador-rh-docs" placeholder="Buscar empleado o motivo..." class="form-control form-control-sm" style="width: 220px;" oninput="renderizarDocsRh()">
+            </div>
+        </div>
+        <div class="vet-tabla-wrap">
+            <table class="table table-hover vet-tabla align-middle">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Tipo de documento</th>
+                        <th>Colaborador</th>
+                        <th>Área / Puesto</th>
+                        <th>Resumen / Motivo</th>
+                        <th class="text-end">Archivo</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-rh-docs"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{# TAB 3: ROLES DE TRABAJO #}
+<div id="panel-rh-roles" class="d-none">
+    <div class="card tabla-full">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center">
+            <span class="fw-bold small">Rol de Turnos Semanal (usa <i class="ti ti-chevron-left"></i> / <i class="ti ti-chevron-right"></i> arriba para cambiar semana)</span>
+            <input type="text" id="buscador-rh-roles" placeholder="Filtrar colaborador o área..." class="form-control form-control-sm" style="width: 220px;" oninput="renderizarRolesRh()">
+        </div>
+        <div class="vet-tabla-wrap">
+            <table class="table table-bordered table-hover vet-tabla align-middle">
+                <thead id="thead-rh-roles"></thead>
+                <tbody id="tbody-rh-roles"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{% call ui.modal("modal-doc-rh", "Detalle de Documento / Reporte RH", "md") %}
+    <div id="detalle-doc-rh-body" class="small"></div>
+{% endcall %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+let rhState = {
+    anio: {{ anio }},
+    semana: {{ semana }},
+    resumen_horas: [],
+    movimientos_horas: [],
+    documentos: [],
+    dias_semana: [],
+    festivos_dias: [],
+    filas_roles: [],
+};
+
+function cambiarTabRh(tab, btn) {
+    document.querySelectorAll("#tabs-rh .nav-link").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("panel-rh-horas").classList.toggle("d-none", tab !== "horas");
+    document.getElementById("panel-rh-docs").classList.toggle("d-none", tab !== "docs");
+    document.getElementById("panel-rh-roles").classList.toggle("d-none", tab !== "roles");
+}
+
+function cambiarSemanaRh(delta) {
+    let s = rhState.semana + delta;
+    let a = rhState.anio;
+    if (s < 1) { a -= 1; s = 52; }
+    if (s > 52) { a += 1; s = 1; }
+    rhState.anio = a;
+    rhState.semana = s;
+    cargarDatosRh();
+}
+
+function exportarExcelRh() {
+    window.location.href = `/rh/excel?anio=${rhState.anio}&semana=${rhState.semana}`;
+}
+
+async function cargarDatosRh(btn = null) {
+    try {
+        const res = await VetUI.api(`/rh/datos?anio=${rhState.anio}&semana=${rhState.semana}`, {}, btn);
+        if (!res || !res.ok) return;
+
+        rhState.resumen_horas = res.resumen_horas || [];
+        rhState.movimientos_horas = res.movimientos_horas || [];
+        rhState.documentos = res.documentos || [];
+        rhState.dias_semana = res.dias_semana || [];
+        rhState.festivos_dias = res.festivos_dias || [];
+        rhState.filas_roles = res.filas_roles || [];
+
+        document.getElementById("lbl-semana-rh").textContent = `W${String(rhState.semana).padStart(2, "0")} · ${res.rango_legible}`;
+
+        const activos = (res.empleados || []).filter((e) => (e.estatus || "Activo").toLowerCase() !== "baja").length;
+        const saldoTotal = rhState.resumen_horas.reduce((acc, x) => acc + (x.saldo || 0), 0);
+        document.getElementById("badge-rh-activos").textContent = `Activos: ${activos}`;
+        document.getElementById("badge-rh-horas").textContent = `Saldo Banco Horas: ${saldoTotal.toFixed(1)} hrs`;
+        document.getElementById("badge-rh-docs").textContent = `Documentos: ${rhState.documentos.length}`;
+
+        const selEmp = document.getElementById("filtro-emp-horas");
+        const empActual = selEmp.value;
+        selEmp.innerHTML = '<option value="">Todos los colaboradores</option>' +
+            rhState.resumen_horas.map((e) => `<option value="${e.empleado_id}">${VetUI.escapeHtml(e.nombre)}</option>`).join("");
+        selEmp.value = empActual;
+
+        const selTipoDoc = document.getElementById("filtro-tipo-doc");
+        const tipoActual = selTipoDoc.value;
+        const tiposUnicos = [...new Set(rhState.documentos.map((d) => d.tipo_documento).filter(Boolean))].sort();
+        selTipoDoc.innerHTML = '<option value="">Todos los tipos</option>' +
+            tiposUnicos.map((t) => `<option value="${VetUI.escapeHtml(t)}">${VetUI.escapeHtml(t)}</option>`).join("");
+        selTipoDoc.value = tipoActual;
+
+        renderizarBancoHoras();
+        renderizarDocsRh();
+        renderizarRolesRh();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+function renderizarBancoHoras() {
+    const q = document.getElementById("buscador-rh-saldos").value.trim().toLowerCase();
+    const empId = document.getElementById("filtro-emp-horas").value;
+
+    const saldosFilt = rhState.resumen_horas.filter((r) =>
+        !q || `${r.nombre} ${r.numero_empleado} ${r.area}`.toLowerCase().includes(q)
+    );
+    document.getElementById("tbody-rh-saldos").innerHTML = saldosFilt.map((r) => {
+        const clsSaldo = r.saldo > 0 ? "text-success fw-bold" : (r.saldo < 0 ? "text-danger fw-bold" : "text-muted");
+        return `<tr style="cursor:pointer;" onclick="seleccionarEmpHoras('${r.empleado_id}')">
+            <td>
+                <div class="fw-semibold">${VetUI.escapeHtml(r.nombre)}</div>
+                <div class="text-muted small">${VetUI.escapeHtml(r.area || r.puesto)}</div>
+            </td>
+            <td class="text-end small text-muted">${r.acumuladas.toFixed(1)}</td>
+            <td class="text-end small text-muted">${r.canjeadas.toFixed(1)}</td>
+            <td class="text-end ${clsSaldo}">${r.saldo.toFixed(1)} h</td>
+        </tr>`;
+    }).join("") || '<tr><td colspan="4" class="text-center text-muted py-3">Sin colaboradores.</td></tr>';
+
+    const movsFilt = rhState.movimientos_horas.filter((m) => !empId || m.empleado_id === empId);
+    document.getElementById("tbody-rh-movs").innerHTML = movsFilt.map((m) => {
+        const esPos = m.signo > 0;
+        const badgeTipo = esPos
+            ? `<span class="badge bg-success-lt text-success">${VetUI.escapeHtml(m.tipo)}</span>`
+            : `<span class="badge bg-warning-lt text-warning">${VetUI.escapeHtml(m.tipo)}</span>`;
+        const hrsTxt = `${esPos ? "+" : "-"}${m.horas.toFixed(1)} h`;
+        return `<tr>
+            <td class="text-nowrap small">${m.fecha}</td>
+            <td class="fw-semibold small">${VetUI.escapeHtml(m.empleado_nombre)}</td>
+            <td>${badgeTipo}</td>
+            <td class="text-end fw-bold ${esPos ? "text-success" : "text-warning-emphasis"}">${hrsTxt}</td>
+            <td class="small text-muted">${VetUI.escapeHtml(m.motivo || "—")}</td>
+        </tr>`;
+    }).join("") || '<tr><td colspan="5" class="text-center text-muted py-3">Sin movimientos registrados.</td></tr>';
+}
+
+function seleccionarEmpHoras(eid) {
+    const sel = document.getElementById("filtro-emp-horas");
+    sel.value = sel.value === eid ? "" : eid;
+    renderizarBancoHoras();
+}
+
+function renderizarDocsRh() {
+    const tipo = document.getElementById("filtro-tipo-doc").value;
+    const q = document.getElementById("buscador-rh-docs").value.trim().toLowerCase();
+
+    const filtrados = rhState.documentos.filter((d) => {
+        if (tipo && d.tipo_documento !== tipo) return false;
+        if (q && !`${d.empleado_nombre} ${d.tipo_documento} ${d.motivo_resumen}`.toLowerCase().includes(q)) return false;
+        return true;
+    });
+
+    document.getElementById("tbody-rh-docs").innerHTML = filtrados.map((d) => {
+        const linkHtml = d.url_storage
+            ? `<a href="${d.url_storage}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2"><i class="ti ti-file-text me-1"></i>Abrir</a>`
+            : '<span class="text-muted small">—</span>';
+        return `<tr data-doc-id="${d.id}" style="cursor:pointer;" title="Doble clic para ver detalle">
+            <td class="text-nowrap small">${d.fecha_emision || "—"}</td>
+            <td><span class="badge bg-primary-lt text-primary">${VetUI.escapeHtml(d.tipo_documento)}</span></td>
+            <td class="fw-semibold">${VetUI.escapeHtml(d.empleado_nombre)}</td>
+            <td class="small text-muted">${VetUI.escapeHtml(d.area || d.puesto || "—")}</td>
+            <td class="small">${VetUI.escapeHtml(d.motivo_resumen || "—")}</td>
+            <td class="text-end">${linkHtml}</td>
+        </tr>`;
+    }).join("") || '<tr><td colspan="6" class="text-center text-muted py-4">Sin documentos o actas registradas.</td></tr>';
+}
+
+document.getElementById("tbody-rh-docs").addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("tr[data-doc-id]");
+    if (!tr) return;
+    const d = rhState.documentos.find((x) => String(x.id) === tr.dataset.docId);
+    if (!d) return;
+    document.getElementById("detalle-doc-rh-body").innerHTML = `
+        <div class="mb-2"><strong>Tipo:</strong> ${VetUI.escapeHtml(d.tipo_documento)} · <strong>Fecha:</strong> ${d.fecha_emision || "—"}</div>
+        <div class="mb-2"><strong>Colaborador:</strong> ${VetUI.escapeHtml(d.empleado_nombre)} (${VetUI.escapeHtml(d.area || d.puesto || "General")})</div>
+        <div class="border rounded p-2 bg-light mb-3" style="white-space: pre-wrap;">${VetUI.escapeHtml(d.motivo_resumen || "Sin descripción detallada.")}</div>
+        ${d.url_storage ? `<div class="text-end"><a href="${d.url_storage}" target="_blank" class="btn btn-sm btn-outline-primary"><i class="ti ti-external-link me-1"></i>Ver documento en Supabase Storage</a></div>` : ""}
+    `;
+    VetUI.abrirModal("modal-doc-rh");
+});
+
+function renderizarRolesRh() {
+    const DIAS_NOM = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+    const festSet = new Set(rhState.festivos_dias);
+
+    const thDias = rhState.dias_semana.map((f, i) => {
+        const esFest = festSet.has(f);
+        return `<th class="text-center ${esFest ? "table-warning" : ""}">
+            <div>${DIAS_NOM[i]} ${f.slice(8, 10)}/${f.slice(5, 7)}</div>
+            ${esFest ? '<span class="badge bg-warning text-dark" style="font-size:0.65rem;">Festivo</span>' : ""}
+        </th>`;
+    }).join("");
+    document.getElementById("thead-rh-roles").innerHTML = `<tr><th>Colaborador</th><th>Área / Puesto</th>${thDias}</tr>`;
+
+    const q = document.getElementById("buscador-rh-roles").value.trim().toLowerCase();
+    const filtradas = rhState.filas_roles.filter((f) =>
+        !q || `${f.nombre} ${f.area} ${f.puesto}`.toLowerCase().includes(q)
+    );
+
+    document.getElementById("tbody-rh-roles").innerHTML = filtradas.map((f) => {
+        const tds = f.celdas.map((c) => {
+            const t = (c.turno || "").trim();
+            const esDesc = t.toLowerCase().includes("descanso") || t.toLowerCase() === "libre";
+            const cls = c.es_festivo ? "table-warning" : (esDesc ? "bg-light text-muted" : "");
+            return `<td class="text-center small ${cls}">${VetUI.escapeHtml(t || "—")}</td>`;
+        }).join("");
+        return `<tr>
+            <td class="fw-semibold text-nowrap">${VetUI.escapeHtml(f.nombre)}</td>
+            <td class="small text-muted text-nowrap">${VetUI.escapeHtml(f.area || f.puesto || "—")}</td>
+            ${tds}
+        </tr>`;
+    }).join("") || `<tr><td colspan="9" class="text-center text-muted py-4">Sin roles asignados en esta semana.</td></tr>`;
+}
+
+cargarDatosRh();
+</script>
+{% endblock %}
