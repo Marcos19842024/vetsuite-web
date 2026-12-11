@@ -405,6 +405,7 @@ def arbol():
         dep = expr.evaluar_expr(r["efectivo_depositado"])
         cob = round(dep + egr, 2)
         ing = round(cob + expr.evaluar_expr(r["tarjeta_debito"]) + expr.evaluar_expr(r["tarjeta_credito"]) + expr.evaluar_expr(r["transferencia"]), 2)
-        return {"ingreso": ing, "egreso": egr, "utilidad": round(ing - egr, 2)}
+        return {"total": ing, "ingreso": ing, "egreso": egr, "utilidad": round(ing - egr, 2)}
+
 
     return JSONResponse(construir_arbol(filas, _ruta, _metricas), headers={"Cache-Control": "no-store"})

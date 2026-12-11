@@ -366,19 +366,38 @@ async function toggleInstitucionalCpc(cid, valor) {
 
 async function guardarBitacoraCpc(e, cid) {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const body = Object.fromEntries(fd.entries());
-    body.usuario = cpcRol;
+    const form = e.target;
+    const fd = new FormData(form);
+    const montoLimpio = parseFloat(String(fd.get("promesa_monto") || "0").replace(/,/g, "")) || 0;
+
+    const payload = {
+        tipo_contacto: fd.get("tipo_contacto") || "llamada",
+        resultado: fd.get("resultado") || "",
+        promesa_fecha: fd.get("promesa_fecha") || "",
+        promesa_monto: montoLimpio,
+        observaciones: (fd.get("observaciones") || "").trim(),
+        usuario: (fd.get("usuario") || "").trim() || "admin",
+    };
+
+    if (!payload.resultado && !payload.observaciones) {
+        VetUI.toast("Selecciona un resultado o escribe una observación en la bitácora.", "warn");
+        return;
+    }
+
+    const btn = form.querySelector("button[type='submit']");
     try {
         const res = await VetUI.api(`/cuentas_por_cobrar/${cid}/bitacora`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-        });
-        VetUI.toast(res.sugerencia || "Bitácora actualizada", "ok");
-        abrirDetalleCpc(cid);
-        cargarCpc();
-    } catch (err) { VetUI.toast(err.message, "error"); }
+            body: JSON.stringify(payload),
+        }, btn);
+        if (!res) return;
+        VetUI.toast("Entrada guardada en bitácora", "ok");
+        await abrirDetalleCpc(cid);
+        await cargarCpc();
+    } catch (err) {
+        VetUI.toast(err.message || "Error al guardar bitácora", "error");
+    }
 }
 
 document.getElementById("form-importar-cpc").addEventListener("submit", async (e) => {
