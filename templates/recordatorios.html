@@ -4,6 +4,118 @@
 {% block title %}Recordatorios — VetSuite Web{% endblock %}
 
 {% block content %}
+<style>
+/* Adaptación móvil para Recordatorios (< 768px) */
+@media (max-width: 767.98px) {
+    /* Ocultar acciones administrativas de escritorio en móvil */
+    .vet-toolbar .vet-menu-mas,
+    .vet-toolbar a[href*="/excel"],
+    .vet-toolbar button[onclick*="excel"],
+    .vet-toolbar button[onclick*="importar"],
+    .vet-toolbar button[onclick*="modal-importar"] {
+        display: none !important;
+    }
+
+    /* Fijar parte superior (Título + Botón Enviar WhatsApp + Pestañas) */
+    .vet-header-sticky-movil {
+        position: sticky;
+        top: 0;
+        z-index: 1020;
+        background: #f5f7fb;
+        padding-top: 0.35rem;
+        padding-bottom: 0.25rem;
+        margin-left: -0.75rem;
+        margin-right: -0.75rem;
+        padding-left: 0.75rem;
+        padding-right: 0.75rem;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .vet-toolbar {
+        flex-direction: row;
+        align-items: center !important;
+        gap: 0.4rem;
+        margin-bottom: 0.4rem !important;
+    }
+    .vet-toolbar-grupo {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        flex: 1;
+    }
+    /* Botón principal Enviar WhatsApp ancho y cómodo al tacto */
+    .vet-toolbar-grupo > .btn-outline-success,
+    .vet-toolbar-grupo > #btn-enviar-wa {
+        width: 100%;
+        padding: 0.5rem 0.75rem;
+        font-size: 0.92rem;
+        font-weight: 600;
+    }
+
+    /* Pestañas en una sola línea deslizable */
+    #tabs-recordatorios, .nav-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        margin-bottom: 0 !important;
+        border-bottom: none;
+    }
+    #tabs-recordatorios::-webkit-scrollbar,
+    .nav-tabs::-webkit-scrollbar {
+        display: none;
+    }
+    .nav-tabs .nav-link {
+        white-space: nowrap;
+        padding: 0.45rem 0.75rem;
+        font-size: 0.85rem;
+    }
+
+    /* Transformar tablas de recordatorios en tarjetas móviles */
+    .vet-tabla-wrap table,
+    .vet-tabla-wrap thead,
+    .vet-tabla-wrap tbody,
+    .vet-tabla-wrap tr,
+    .vet-tabla-wrap td {
+        display: block;
+        width: 100%;
+    }
+    .vet-tabla-wrap thead {
+        display: none;
+    }
+    .vet-tabla-wrap tbody tr {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        margin-bottom: 0.65rem;
+        padding: 0.65rem 0.75rem;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    .vet-tabla-wrap tbody tr.table-primary {
+        border-color: #206bc4;
+        background-color: #f0f6ff;
+    }
+    .vet-tabla-wrap tbody td {
+        border: none !important;
+        padding: 0.2rem 0 !important;
+        text-align: left !important;
+    }
+    .vet-tabla-wrap tbody td:last-child {
+        margin-top: 0.45rem;
+        padding-top: 0.45rem !important;
+        border-top: 1px dashed #e2e8f0 !important;
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.4rem;
+    }
+    .vet-tabla-wrap tbody td .btn-sm {
+        padding: 0.35rem 0.65rem;
+        font-size: 0.82rem;
+    }
+}
+</style>
+
 {% set badges = [
     {"texto": "Citas: " ~ stats.citas_enviados ~ "/" ~ stats.citas_total, "clase": "bg-primary"},
     {"texto": "Vacunas: " ~ stats.vacunas_enviados ~ "/" ~ stats.vacunas_total, "clase": "bg-success"},
@@ -12,71 +124,73 @@
     {"texto": "Libres: " ~ stats.libres_enviados ~ "/" ~ stats.libres_total, "clase": "bg-secondary"},
 ] %}
 
-{{ ui.header("Recordatorios WhatsApp", "Selecciona un registro (o usa el siguiente pendiente) y presiona Enviar WhatsApp", badges) }}
+<div class="vet-header-sticky-movil">
+    {{ ui.header("Recordatorios WhatsApp", "Selecciona un registro (o usa el siguiente pendiente) y presiona Enviar WhatsApp", badges) }}
 
-<div class="vet-toolbar">
-    <div class="vet-toolbar-grupo">
-        <form method="post" action="/recordatorios/sucursal" class="d-inline-flex align-items-center gap-1">
-            <select name="sucursal_id" class="form-select form-select-sm" style="width: 175px;" onchange="this.form.submit()" title="Clínica activa">
-                {% for sid, info in sucursales.items() %}
-                <option value="{{ sid }}" {% if sid == sucursal_activa_id %}selected{% endif %}>{{ info.nombre }}</option>
+    <div class="vet-toolbar">
+        <div class="vet-toolbar-grupo">
+            <form method="post" action="/recordatorios/sucursal" class="d-inline-flex align-items-center gap-1">
+                <select name="sucursal_id" class="form-select form-select-sm" style="width: 175px;" onchange="this.form.submit()" title="Clínica activa">
+                    {% for sid, info in sucursales.items() %}
+                    <option value="{{ sid }}" {% if sid == sucursal_activa_id %}selected{% endif %}>{{ info.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </form>
+            {{ ui.boton("Importar lista", "ti-upload", "btn-outline-primary", onclick="VetUI.abrirModal('modal-importar-rec')") }}
+            {{ ui.boton("Enviar WhatsApp", "ti-brand-whatsapp", "btn-outline-success", id="btn-enviar-unico", onclick="enviarSeleccionadoRec(this)") }}
+        </div>
+
+        <div class="vet-toolbar-grupo">
+            {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success",
+                href="/recordatorios/excel?plantilla_id=" ~ (plantilla_activa.id or 0)) }}
+
+            {% set items_mas = [
+                {"texto": "Administrar plantillas libres", "icono": "ti-template", "onclick": "abrirModalPlantillas()"},
+                {"texto": "Regenerar alertas de convenios", "icono": "ti-refresh", "onclick": "regenerarConveniosRec()"},
+                {"separador": True},
+                {"texto": "Resetear listas e historial", "icono": "ti-trash", "clase": "text-danger", "onclick": "confirmarResetRec()"},
+            ] %}
+            {{ ui.menu_mas(items_mas) }}
+        </div>
+    </div>
+
+    <div class="vet-filtros">
+        <div class="vet-filtro-item">
+            <label>Búsqueda rápida</label>
+            <input type="text" id="buscador-rec" placeholder="Cliente, teléfono, mascota..." class="form-control form-control-sm" style="width: 230px;" oninput="filtrarRec()">
+        </div>
+        <div class="vet-filtro-item">
+            <label>Estado</label>
+            <select id="filtro-enviado-rec" class="form-select form-select-sm" onchange="filtrarRec()">
+                <option value="">Todos</option>
+                <option value="pendiente" selected>Pendientes</option>
+                <option value="enviado">Enviados</option>
+            </select>
+        </div>
+        <div class="vet-filtro-item d-none" id="wrap-plantilla-libres">
+            <label>Plantilla Libres</label>
+            <select id="select-plantilla-libre" class="form-select form-select-sm" style="width: 220px;" onchange="cambiarPlantillaLibre(this.value)">
+                <option value="{{ plantilla_activa.id or 0 }}">{{ plantilla_activa.nombre or "Sin plantilla" }}</option>
+            </select>
+        </div>
+        <div class="vet-filtro-item d-none" id="wrap-plantilla-cpc">
+            <label>Plantilla CxC</label>
+            <select id="select-plantilla-cpc" class="form-select form-select-sm" style="width: 220px;" onchange="cambiarPlantillaCpc(this.value)">
+                {% for p in cpc_plantillas.lista %}
+                <option value="{{ p.clave }}" {% if p.clave == cpc_plantillas.activa %}selected{% endif %}>{{ p.nombre }}</option>
                 {% endfor %}
             </select>
-        </form>
-        {{ ui.boton("Importar lista", "ti-upload", "btn-outline-primary", onclick="VetUI.abrirModal('modal-importar-rec')") }}
-        {{ ui.boton("Enviar WhatsApp", "ti-brand-whatsapp", "btn-outline-success", id="btn-enviar-unico", onclick="enviarSeleccionadoRec(this)") }}
+        </div>
     </div>
 
-    <div class="vet-toolbar-grupo">
-        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success",
-            href="/recordatorios/excel?plantilla_id=" ~ (plantilla_activa.id or 0)) }}
-
-        {% set items_mas = [
-            {"texto": "Administrar plantillas libres", "icono": "ti-template", "onclick": "abrirModalPlantillas()"},
-            {"texto": "Regenerar alertas de convenios", "icono": "ti-refresh", "onclick": "regenerarConveniosRec()"},
-            {"separador": True},
-            {"texto": "Resetear listas e historial", "icono": "ti-trash", "clase": "text-danger", "onclick": "confirmarResetRec()"},
-        ] %}
-        {{ ui.menu_mas(items_mas) }}
-    </div>
+    <ul class="nav nav-tabs mb-2" id="tabs-rec">
+        <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small active" data-tab="citas" onclick="cambiarTabRec('citas', this)">Citas ({{ stats.citas_total }})</button></li>
+        <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="vacunas" onclick="cambiarTabRec('vacunas', this)">Vacunas ({{ stats.vacunas_total }})</button></li>
+        <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="convenios" onclick="cambiarTabRec('convenios', this)">Convenios ({{ stats.convenios_total }})</button></li>
+        <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="cpc" onclick="cambiarTabRec('cpc', this)">Cuentas por Cobrar ({{ stats.cpc_total }})</button></li>
+        <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="libres" onclick="cambiarTabRec('libres', this)">Libres ({{ stats.libres_total }})</button></li>
+    </ul>
 </div>
-
-<div class="vet-filtros">
-    <div class="vet-filtro-item">
-        <label>Búsqueda rápida</label>
-        <input type="text" id="buscador-rec" placeholder="Cliente, teléfono, mascota..." class="form-control form-control-sm" style="width: 230px;" oninput="filtrarRec()">
-    </div>
-    <div class="vet-filtro-item">
-        <label>Estado</label>
-        <select id="filtro-enviado-rec" class="form-select form-select-sm" onchange="filtrarRec()">
-            <option value="">Todos</option>
-            <option value="pendiente" selected>Pendientes</option>
-            <option value="enviado">Enviados</option>
-        </select>
-    </div>
-    <div class="vet-filtro-item d-none" id="wrap-plantilla-libres">
-        <label>Plantilla Libres</label>
-        <select id="select-plantilla-libre" class="form-select form-select-sm" style="width: 220px;" onchange="cambiarPlantillaLibre(this.value)">
-            <option value="{{ plantilla_activa.id or 0 }}">{{ plantilla_activa.nombre or "Sin plantilla" }}</option>
-        </select>
-    </div>
-    <div class="vet-filtro-item d-none" id="wrap-plantilla-cpc">
-        <label>Plantilla CxC</label>
-        <select id="select-plantilla-cpc" class="form-select form-select-sm" style="width: 220px;" onchange="cambiarPlantillaCpc(this.value)">
-            {% for p in cpc_plantillas.lista %}
-            <option value="{{ p.clave }}" {% if p.clave == cpc_plantillas.activa %}selected{% endif %}>{{ p.nombre }}</option>
-            {% endfor %}
-        </select>
-    </div>
-</div>
-
-<ul class="nav nav-tabs mb-2" id="tabs-rec">
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small active" data-tab="citas" onclick="cambiarTabRec('citas', this)">Citas ({{ stats.citas_total }})</button></li>
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="vacunas" onclick="cambiarTabRec('vacunas', this)">Vacunas ({{ stats.vacunas_total }})</button></li>
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="convenios" onclick="cambiarTabRec('convenios', this)">Convenios ({{ stats.convenios_total }})</button></li>
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="cpc" onclick="cambiarTabRec('cpc', this)">Cuentas por Cobrar ({{ stats.cpc_total }})</button></li>
-    <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-tab="libres" onclick="cambiarTabRec('libres', this)">Libres ({{ stats.libres_total }})</button></li>
-</ul>
 
 <div class="card tabla-full" id="panel-citas">
     <div class="vet-tabla-wrap">

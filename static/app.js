@@ -145,7 +145,7 @@ window.VetUI = (() => {
 
             const crearNodo = (clave, nodo, ruta) => {
                 const tieneHijos = nodo.hijos && Object.keys(nodo.hijos).length > 0;
-                const etiqueta = ruta.length === 2 ? `${MESES_ES[parseInt(clave, 10) - 1] || clave} (${clave})` : clave;
+                const etiqueta = ruta.length === 2 ? `${MESES_ES[parseInt(clave, 10)] || clave} (${clave})` : clave;
 
                 // Prioridad: si renderHoja devuelve un elemento navegable para esta ruta, usarlo directo
                 if (renderHoja) {
