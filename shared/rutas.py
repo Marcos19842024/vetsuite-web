@@ -4,12 +4,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Carpetas principales
+### Carpetas principales ###
 JSON_DIR = ROOT / "json"
 UPLOADS_DIR = ROOT / "uploads"
 DB_FILE = ROOT / "vetsuite.db"
 
-# Subcarpetas de uploads
+### Subcarpetas de uploads ###
 INGRESOS_DIR = UPLOADS_DIR / "ingresos"
 EGRESOS_DIR = UPLOADS_DIR / "egresos"
 EGRESOS_CONTABILIDAD_DIR = EGRESOS_DIR / "contabilidad"
@@ -20,31 +20,35 @@ SERVICIOS_EXTERNOS_DIR = UPLOADS_DIR / "servicios_externos"
 RECORDATORIOS_DIR = UPLOADS_DIR / "recordatorios"
 CONVENIOS_DIR = UPLOADS_DIR / "convenios"
 CPC_DIR = UPLOADS_DIR / "cpc"
+RH_DIR = UPLOADS_DIR / "rh"
+RH_DOCS_DIR = RH_DIR / "documentos"
 
-# Archivos JSON de configuración
+### Archivos JSON de configuración ###
 JOBS_STATE = JSON_DIR / "jobs_state.json"
 IP_PERMISOS = JSON_DIR / "ip_permisos.json"
-
 # Ingresos
 CATALOGO_QVET = JSON_DIR / "catalogo_qvet.json"
 CATEGORIAS_MANUALES = JSON_DIR / "categorias_manuales.json"
 GMAIL_CONFIG = JSON_DIR / "gmail_config.json"
-
 # Egresos
 EGRESOS_CONFIG = JSON_DIR / "egresos_config.json"
 PROVEEDORES_SUCURSAL = JSON_DIR / "proveedores_sucursal.json"
 PROVEEDORES_TC = JSON_DIR / "proveedores_tc.json"
 OBSERVACIONES_EGRESOS = JSON_DIR / "observaciones_egresos.json"
 SOLICITUD_SAT_ACTIVA = JSON_DIR / "solicitud_sat_activa.json"
-
-# Operación diaria y cobranza
+# Corte semanal
 CORTE_SEMANAL_PLANTILLA = CORTE_SEMANAL_DIR / "plantilla_semanal.xlsx"
+# servicios externos
 SERVICIOS_EXTERNOS_CONFIG = JSON_DIR / "servicios_externos_config.json"
+# Recordatorios
 RECORDATORIOS_CONFIG = JSON_DIR / "recordatorios_config.json"
+# Convenios
 CONVENIOS_CONFIG = JSON_DIR / "convenios_config.json"
 CONVENIOS_ALERTAS_VISTAS = JSON_DIR / "convenios_alertas_vistas.json"
+# cuentas por cobrar
 CPC_CONFIG = JSON_DIR / "cuentas_por_cobrar_config.json"
-
+# RH
+RH_CONFIG = JSON_DIR / "rh_config.json"
 # Costos de servicios
 COSTOS_CONFIG = JSON_DIR / "costos_servicios_config.json"
 

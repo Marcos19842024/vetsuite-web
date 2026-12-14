@@ -3,17 +3,21 @@
 from __future__ import annotations
 import datetime
 import io
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+import re
+from pathlib import Path
+from fastapi import APIRouter, Request, Form, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, FileResponse
 from openpyxl import Workbook
 
 from core.rh.supabase_rh import obtener_datos_rh
 from shared.excel_styles import autoajustar_columnas, estilizar_encabezado
 from shared.fechas import rango_semana_legible, semana_actual
 from shared.templates_shared import templates
+from core.rh.pdf_informativo import generar_pdf_informativo
+from shared.rutas import RH_DOCS_DIR
+from shared.supabase_client import get_supabase
 
 router = APIRouter(prefix="/rh", tags=["recursos humanos"])
-
 
 @router.get("", response_class=HTMLResponse)
 async def index(request: Request, anio: int | None = None, semana: int | None = None):
@@ -101,3 +105,63 @@ async def exportar_excel_rh(anio: int | None = None, semana: int | None = None):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.post("/generar-informativo")
+async def generar_informativo_endpoint(
+    tipo_documento: str = Form("Comunicado"),
+    titulo: str = Form(...),
+    destinatario: str = Form("Todo el personal"),
+    empleado_id: str = Form(""),
+    fecha: str = Form(""),
+    cuerpo: str = Form(...),
+):
+    titulo_limpio = titulo.strip()
+    cuerpo_limpio = cuerpo.strip()
+    if not titulo_limpio or not cuerpo_limpio:
+        raise HTTPException(400, "El título y el texto del documento son obligatorios.")
+
+    fecha_iso = (fecha or datetime.date.today().isoformat())[:10]
+    slug = re.sub(r"[^\w\s\-]", "", titulo_limpio)
+    slug = re.sub(r"\s+", "_", slug).strip("_")[:45] or "Documento"
+    nombre_pdf = f"{fecha_iso}_{slug}.pdf"
+
+    RH_DOCS_DIR.mkdir(parents=True, exist_ok=True)
+    ruta_pdf = RH_DOCS_DIR / nombre_pdf
+    contador = 1
+    while ruta_pdf.exists():
+        nombre_pdf = f"{fecha_iso}_{slug}_{contador}.pdf"
+        ruta_pdf = RH_DOCS_DIR / nombre_pdf
+        contador += 1
+
+    generar_pdf_informativo(
+        ruta_destino=ruta_pdf,
+        tipo_documento=tipo_documento.strip() or "Comunicado",
+        titulo=titulo_limpio,
+        destinatario=destinatario.strip() or "Todo el personal",
+        fecha_iso=fecha_iso,
+        cuerpo=cuerpo_limpio,
+    )
+
+    ruta_rel = f"rh/documentos/{nombre_pdf}"
+    url_visor = f"/uploads/ver/{ruta_rel}"
+
+    try:
+        sb = await get_supabase()
+        registro = {
+            "empleado_id": empleado_id.strip() or None,
+            "tipo_documento": tipo_documento.strip() or "Comunicado",
+            "fecha_emision": f"{fecha_iso}T12:00:00+00:00",
+            "motivo_resumen": f"{titulo_limpio} — {cuerpo_limpio[:180]}",
+            "ruta_local": ruta_rel,
+            "url_supabase_storage": url_visor,
+        }
+        await sb.table("historial_documentos").insert(registro).execute()
+    except Exception:
+        pass
+
+    return JSONResponse({
+        "ok": True,
+        "archivo": nombre_pdf,
+        "url": url_visor,
+    })
