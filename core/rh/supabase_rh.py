@@ -90,18 +90,29 @@ async def obtener_datos_rh(anio: int, semana: int) -> dict:
         eid = d.get("empleado_id") # type: ignore
         emp = mapa_emp.get(eid, {})
         fecha_raw = str(d.get("fecha_emision") or "") # type: ignore
+        ruta_loc = (d.get("ruta_local") or "").strip() # type: ignore
+        url_sb = (d.get("url_supabase_storage") or "").strip() # type: ignore
+        esta_firmado = bool(url_sb)
+
+        if url_sb.startswith("http") or url_sb.startswith("/"):
+            url_ver = url_sb
+        elif ruta_loc and not ruta_loc.startswith("/"):
+            url_ver = f"/uploads/ver/{ruta_loc}"
+        else:
+            url_ver = ""
+
         documentos.append({
             "id": d.get("id"), # type: ignore
             "empleado_id": eid,
             "numero_empleado": emp.get("numero_empleado") or "", # type: ignore
-            "empleado_nombre": emp.get("nombre_completo") or "General / Comunicado", # type: ignore
+            "empleado_nombre": emp.get("nombre_completo") or "Comunicado General", # type: ignore
             "puesto": emp.get("puesto") or "", # type: ignore
             "area": emp.get("area") or "", # type: ignore
             "tipo_documento": d.get("tipo_documento") or "Documento", # type: ignore
             "fecha_emision": fecha_raw[:10],
             "motivo_resumen": d.get("motivo_resumen") or "", # type: ignore
-            "url_storage": d.get("url_supabase_storage") or "", # type: ignore
-            "ruta_local": d.get("ruta_local") or "", # type: ignore
+            "esta_firmado": esta_firmado,
+            "url_ver": url_ver,
         })
 
     # --- 3. Consolidar Matriz Semanal de Roles y Festivos ---

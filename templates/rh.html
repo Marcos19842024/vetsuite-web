@@ -10,23 +10,14 @@
     {"texto": "Documentos: 0", "clase": "bg-secondary", "id": "badge-rh-docs"},
 ] %}
 
-{{ ui.header("Recursos Humanos", "Banco de horas extras, actas, comunicados y roles semanales (sincronizado con Supabase)", badges) }}
+{{ ui.header("Recursos Humanos", "Banco de horas extras, documentos legales, roles semanales y generador de formatos", badges) }}
 
 <div class="vet-toolbar">
     <div class="vet-toolbar-grupo">
-        {{ ui.boton("Actualizar", "ti-refresh", "btn-outline-primary", id="btn-sync-rh", onclick="cargarDatosRh(this)") }}
-        <div class="btn-group btn-group-sm" id="nav-semana-rh">
-            <button type="button" class="btn btn-outline-secondary" onclick="cambiarSemanaRh(-1)" title="Semana anterior">
-                <i class="ti ti-chevron-left"></i>
-            </button>
-            <span class="btn btn-outline-secondary disabled fw-semibold" id="lbl-semana-rh">W{{ "%02d"|format(semana) }} · {{ rango_legible }}</span>
-            <button type="button" class="btn btn-outline-secondary" onclick="cambiarSemanaRh(1)" title="Semana siguiente">
-                <i class="ti ti-chevron-right"></i>
-            </button>
-        </div>
     </div>
     <div class="vet-toolbar-grupo">
-        {{ ui.boton("Exportar Excel", "ti-file-spreadsheet", "btn-outline-success", id="btn-excel-rh", onclick="exportarExcelRh()") }}
+        {{ ui.boton("Actualizar", "ti-refresh", "btn-outline-primary", id="btn-sync-rh", onclick="cargarDatosRh(this)") }}
+        {{ ui.boton("Ver PDF", "ti-file-type-pdf", "btn-outline-secondary", id="btn-pdf-rh", onclick="verPdfRh()") }}
     </div>
 </div>
 
@@ -37,18 +28,18 @@
         </button>
     </li>
     <li class="nav-item">
-        <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRh('docs', this)">
-            <i class="ti ti-file-certificate me-1"></i>Reportes y Actas
-        </button>
-    </li>
-    <li class="nav-item">
         <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRh('roles', this)">
             <i class="ti ti-calendar-user me-1"></i>Roles de Trabajo
         </button>
     </li>
     <li class="nav-item">
+        <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRh('docs', this)">
+            <i class="ti ti-file-certificate me-1"></i>Documentos
+        </button>
+    </li>
+    <li class="nav-item">
         <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRh('info', this)">
-            <i class="ti ti-file-plus me-1"></i>Generar Informativo
+            <i class="ti ti-file-plus me-1"></i>Generar Documento
         </button>
     </li>
 </ul>
@@ -109,41 +100,20 @@
     </div>
 </div>
 
-{# TAB 2: REPORTES, ACTAS Y COMUNICADOS #}
-<div id="panel-rh-docs" class="d-none">
-    <div class="card tabla-full">
-        <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <span class="fw-bold small">Actas Administrativas, Comunicados y Reportes (doble clic para detalle)</span>
-            <div class="d-flex gap-2">
-                <select id="filtro-tipo-doc" class="form-select form-select-sm" style="width: 180px;" onchange="renderizarDocsRh()">
-                    <option value="">Todos los tipos</option>
-                </select>
-                <input type="text" id="buscador-rh-docs" placeholder="Buscar empleado o motivo..." class="form-control form-control-sm" style="width: 220px;" oninput="renderizarDocsRh()">
-            </div>
-        </div>
-        <div class="vet-tabla-wrap">
-            <table class="table table-hover vet-tabla align-middle">
-                <thead>
-                    <tr>
-                        <th>Fecha</th>
-                        <th>Tipo de documento</th>
-                        <th>Colaborador</th>
-                        <th>Área / Puesto</th>
-                        <th>Resumen / Motivo</th>
-                        <th class="text-end">Archivo</th>
-                    </tr>
-                </thead>
-                <tbody id="tbody-rh-docs"></tbody>
-            </table>
-        </div>
-    </div>
-</div>
-
-{# TAB 3: ROLES DE TRABAJO #}
+{# TAB 2: ROLES DE TRABAJO #}
 <div id="panel-rh-roles" class="d-none">
     <div class="card tabla-full">
         <div class="card-header py-2 d-flex justify-content-between align-items-center">
-            <span class="fw-bold small">Rol de Turnos Semanal (usa <i class="ti ti-chevron-left"></i> / <i class="ti ti-chevron-right"></i> arriba para cambiar semana)</span>
+            <span class="fw-bold small">Rol de Turnos Semanal</span>
+            <div class="vet-toolbar-grupo">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cambiarSemanaRh(-1)" title="Semana anterior">
+                    <i class="ti ti-chevron-left"></i>
+                </button>
+                <span class="badge bg-secondary px-2 py-1" id="lbl-semana-rh">Cargando...</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cambiarSemanaRh(1)" title="Semana siguiente">
+                    <i class="ti ti-chevron-right"></i>
+                </button>
+            </div>
             <input type="text" id="buscador-rh-roles" placeholder="Filtrar colaborador o área..." class="form-control form-control-sm" style="width: 220px;" oninput="renderizarRolesRh()">
         </div>
         <div class="vet-tabla-wrap">
@@ -155,83 +125,113 @@
     </div>
 </div>
 
-{# TAB 4: GENERADOR DE DOCUMENTOS INFORMATIVOS (PDF) #}
+{# TAB 3: DOCUMENTOS (BORRADORES LOCALES + ARCHIVADOS EN SUPABASE) #}
+<div id="panel-rh-docs" class="d-none">
+    <div class="card tabla-full">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center">
+            <div class="d-flex flex-wrap gap-2">
+                <select id="filtro-tipo-doc" class="form-select form-select-sm" style="width: 190px;" onchange="renderizarDocsRh()">
+                    <option value="">Todos los tipos</option>
+                </select>
+                <select id="filtro-emp-doc" class="form-select form-select-sm" style="width: 220px;" onchange="renderizarDocsRh()">
+                    <option value="">Todos los colaboradores</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="vet-tabla-wrap">
+            <table class="table table-hover vet-tabla align-middle">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Documento / Estado</th>
+                        <th>Colaborador</th>
+                        <th>Área / Puesto</th>
+                        <th>Resumen / Motivo</th>
+                        <th class="text-end">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-rh-docs"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{# TAB 4: GENERAR DOCUMENTO (SIN TABLA DUPLICADA) #}
 <div id="panel-rh-info" class="d-none">
-    <div class="row g-3">
-        <div class="col-lg-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
             <div class="card card-body p-3">
-                <div class="fw-bold small text-uppercase text-primary border-bottom pb-1 mb-2">Redactar / Pegar Documento Informativo</div>
+                <div class="fw-bold small text-uppercase text-primary border-bottom pb-1 mb-3">Generador de Formatos Oficiales</div>
                 <form id="form-info-rh" class="row g-2">
-                    <div class="col-6">
-                        <label class="form-label small fw-bold">Tipo de documento</label>
-                        <select name="tipo_documento" class="form-select form-select-sm">
-                            <option value="Comunicado">Comunicado</option>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold">1. Tipo de Formato *</label>
+                        <select name="tipo_documento" id="info-rh-tipo" class="form-select form-select-sm" onchange="cargarPlantillaRh(this.value)">
+                            <option value="Llamada de Atención">Llamada de Atención</option>
+                            <option value="Acta Administrativa">Acta Administrativa</option>
+                            <option value="Cambio de Horario">Cambio de Horario</option>
+                            <option value="Comunicado General">Comunicado General</option>
                             <option value="Circular">Circular</option>
                             <option value="Aviso">Aviso</option>
                             <option value="Memorándum">Memorándum</option>
                             <option value="Lineamiento">Lineamiento</option>
                         </select>
                     </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-bold">Fecha</label>
-                        <input type="date" name="fecha" id="info-rh-fecha" class="form-control form-control-sm">
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label small fw-bold">Título / Asunto *</label>
-                        <input type="text" name="titulo" required placeholder="Ej. Horarios de temporada decembrina" class="form-control form-control-sm">
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label small fw-bold">Dirigido a</label>
-                        <input type="hidden" name="empleado_id" id="info-rh-emp-id" value="">
-                        <select name="destinatario" id="info-rh-destinatario" class="form-select form-select-sm" onchange="alCambiarDestinatarioRh(this)">
-                            <option value="Todo el personal de Baalak Central y Prado" data-emp-id="">Todo el personal (Baalak Central y Prado)</option>
-                            <option value="Todo el personal de Baalak Central" data-emp-id="">Todo el personal — Baalak Central</option>
-                            <option value="Todo el personal de Baalak Prado" data-emp-id="">Todo el personal — Baalak Prado</option>
+                    <div class="col-md-7" id="wrap-emp-doc-rh">
+                        <label class="form-label small fw-bold">2. Selecciona Colaborador *</label>
+                        <select name="empleado_id" id="info-rh-emp-id" class="form-select form-select-sm">
+                            <option value="">— Seleccionar colaborador —</option>
                         </select>
                     </div>
-                    <div class="col-12">
-                        <label class="form-label small fw-bold">Contenido del documento *</label>
-                        <textarea name="cuerpo" rows="9" required placeholder="Pega o escribe aquí el texto del comunicado o aviso..." class="form-control form-control-sm"></textarea>
+                    <div class="col-md-7 d-none" id="wrap-alcance-doc-rh">
+                        <label class="form-label small fw-bold">2. Dirigido a</label>
+                        <select name="alcance_comunicado" class="form-select form-select-sm">
+                            <option value="TODO EL PERSONAL COLABORADOR (BAALAK CENTRAL Y PRADO)">Todo el personal (Baalak Central y Prado)</option>
+                            <option value="TODO EL PERSONAL COLABORADOR — BAALAK CENTRAL">Todo el personal — Baalak Central</option>
+                            <option value="TODO EL PERSONAL COLABORADOR — BAALAK PRADO">Todo el personal — Baalak Prado</option>
+                        </select>
+                    </div>
+                    <div class="col-12 mt-2">
+                        <label class="form-label small fw-bold">3. Contenido del documento *</label>
+                        <textarea name="cuerpo" id="info-rh-cuerpo" rows="13" required class="form-control form-control-sm"></textarea>
                     </div>
                     <div class="col-12 d-flex justify-content-end mt-2">
                         <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-generar-info-rh">
-                            <i class="ti ti-file-type-pdf me-1"></i>Generar PDF y guardar
+                            <i class="ti ti-printer me-1"></i>Generar Formato para Firma (PDF)
                         </button>
                     </div>
                 </form>
             </div>
         </div>
-
-        <div class="col-lg-7">
-            <div class="card tabla-full">
-                <div class="card-header py-2">
-                    <span class="fw-bold small">Documentos Informativos Generados</span>
-                </div>
-                <div class="vet-tabla-wrap">
-                    <table class="table table-hover vet-tabla align-middle">
-                        <thead>
-                            <tr>
-                                <th>Fecha</th>
-                                <th>Tipo</th>
-                                <th>Título / Resumen</th>
-                                <th class="text-end">PDF</th>
-                            </tr>
-                        </thead>
-                        <tbody id="tbody-rh-info"></tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
     </div>
 </div>
 
-{% call ui.modal("modal-doc-rh", "Detalle de Documento / Reporte RH", "md") %}
+{% call ui.modal("modal-doc-rh", "Detalle de Documento RH", "md") %}
     <div id="detalle-doc-rh-body" class="small"></div>
+{% endcall %}
+
+{% call ui.modal("modal-subir-firmado-rh", "Subir Documento Firmado y Escaneado", "md") %}
+    <form id="form-subir-firmado-rh" class="row g-2">
+        <input type="hidden" name="doc_id" id="subir-firmado-doc-id" value="">
+        <div class="col-12">
+            <div class="small text-muted mb-2" id="subir-firmado-desc"></div>
+            <label class="form-label small fw-bold">Selecciona el archivo firmado (PDF o imagen) *</label>
+            <input type="file" name="archivo_firmado" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,image/*" required class="form-control form-control-sm">
+            <div class="form-text small">Al subirlo se archivará en Supabase y se eliminará el borrador sin firmar de <code>uploads/rh</code>.</div>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="submit" class="btn btn-sm btn-outline-success" id="btn-confirmar-firmado-rh">
+                <i class="ti ti-cloud-upload me-1"></i>Archivar en Supabase
+            </button>
+        </div>
+    </form>
 {% endcall %}
 {% endblock %}
 
 {% block scripts %}
 <script>
+const PLANTILLAS_RH = {{ plantillas_texto | tojson }};
+
 let rhState = {
     anio: {{ anio }},
     semana: {{ semana }},
@@ -243,13 +243,34 @@ let rhState = {
     filas_roles: [],
 };
 
+const TIPOS_GENERALES_RH = new Set(["Comunicado General", "Circular", "Aviso", "Lineamiento"]);
+let tabActualRh = "horas";
+
 function cambiarTabRh(tab, btn) {
+    tabActualRh = tab;
     document.querySelectorAll("#tabs-rh .nav-link").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById("panel-rh-horas").classList.toggle("d-none", tab !== "horas");
     document.getElementById("panel-rh-docs").classList.toggle("d-none", tab !== "docs");
     document.getElementById("panel-rh-roles").classList.toggle("d-none", tab !== "roles");
     document.getElementById("panel-rh-info").classList.toggle("d-none", tab !== "info");
+
+    // Selector de semana visible solo en Roles de Trabajo
+    document.getElementById("nav-semana-rh")?.classList.toggle("d-none", tab !== "roles");
+    // Botón Ver PDF visible solo en Banco de Horas y Roles de Trabajo
+    document.getElementById("btn-pdf-rh")?.classList.toggle("d-none", !(tab === "horas" || tab === "roles"));
+}
+
+function verPdfRh() {
+    const vista = tabActualRh === "roles" ? "roles" : "horas";
+    window.open(`/rh/pdf?vista=${vista}&anio=${rhState.anio}&semana=${rhState.semana}`, "_blank");
+}
+
+function cargarPlantillaRh(tipo) {
+    document.getElementById("info-rh-cuerpo").value = PLANTILLAS_RH[tipo] || "";
+    const esGeneral = TIPOS_GENERALES_RH.has(tipo);
+    document.getElementById("wrap-emp-doc-rh").classList.toggle("d-none", esGeneral);
+    document.getElementById("wrap-alcance-doc-rh").classList.toggle("d-none", !esGeneral);
 }
 
 function cambiarSemanaRh(delta) {
@@ -280,7 +301,7 @@ async function cargarDatosRh(btn = null) {
 
         document.getElementById("lbl-semana-rh").textContent = `W${String(rhState.semana).padStart(2, "0")} · ${res.rango_legible}`;
 
-        const activos = (res.empleados || []).filter((e) => (e.estatus || "Activo").toLowerCase() !== "baja").length;
+        const activos = (res.empleados || []).filter((e) => (e.estatus || "Activo").toUpperCase() !== "BAJA").length;
         const saldoTotal = rhState.resumen_horas.reduce((acc, x) => acc + (x.saldo || 0), 0);
         document.getElementById("badge-rh-activos").textContent = `Activos: ${activos}`;
         document.getElementById("badge-rh-horas").textContent = `Saldo Banco Horas: ${saldoTotal.toFixed(1)} hrs`;
@@ -292,34 +313,37 @@ async function cargarDatosRh(btn = null) {
             rhState.resumen_horas.map((e) => `<option value="${e.empleado_id}">${VetUI.escapeHtml(e.nombre)}</option>`).join("");
         selEmp.value = empActual;
 
+        const selEmpDoc = document.getElementById("info-rh-emp-id");
+        if (selEmpDoc) {
+            const docEmpActual = selEmpDoc.value;
+            const activosEmp = rhState.resumen_horas.filter((e) => (e.estatus || "ACTIVO").toUpperCase() !== "BAJA");
+            selEmpDoc.innerHTML = '<option value="">— Seleccionar colaborador —</option>' +
+                activosEmp.map((e) => `<option value="${e.empleado_id}">${VetUI.escapeHtml(e.numero_empleado ? `${e.numero_empleado} - ${e.nombre}` : e.nombre)}</option>`).join("");
+            if (docEmpActual) selEmpDoc.value = docEmpActual;
+        }
+
         const selTipoDoc = document.getElementById("filtro-tipo-doc");
         const tipoActual = selTipoDoc.value;
-        const tiposUnicos = [...new Set(rhState.documentos.map((d) => d.tipo_documento).filter(Boolean))].sort();
+        const tiposTodos = [...new Set([
+            ...Object.keys(PLANTILLAS_RH),
+            ...rhState.documentos.map((d) => d.tipo_documento).filter(Boolean),
+        ])].sort();
         selTipoDoc.innerHTML = '<option value="">Todos los tipos</option>' +
-            tiposUnicos.map((t) => `<option value="${VetUI.escapeHtml(t)}">${VetUI.escapeHtml(t)}</option>`).join("");
+            tiposTodos.map((t) => `<option value="${VetUI.escapeHtml(t)}">${VetUI.escapeHtml(t)}</option>`).join("");
         selTipoDoc.value = tipoActual;
 
-        const selDest = document.getElementById("info-rh-destinatario");
-        if (selDest) {
-            const destActual = selDest.value;
-            const opcionesGenerales = `
-                <option value="Todo el personal de Baalak Central y Prado" data-emp-id="">Todo el personal (Baalak Central y Prado)</option>
-                <option value="Todo el personal de Baalak Central" data-emp-id="">Todo el personal — Baalak Central</option>
-                <option value="Todo el personal de Baalak Prado" data-emp-id="">Todo el personal — Baalak Prado</option>
-            `;
-            const opcionesEmp = rhState.resumen_horas.map((e) => {
-                const sub = e.area || e.puesto ? ` (${e.area || e.puesto})` : "";
-                return `<option value="${VetUI.escapeHtml(e.nombre)}" data-emp-id="${e.empleado_id}">${VetUI.escapeHtml(e.nombre + sub)}</option>`;
-            }).join("");
-            selDest.innerHTML = opcionesGenerales + (opcionesEmp ? `<optgroup label="Colaboradores">${opcionesEmp}</optgroup>` : "");
-            if (destActual) selDest.value = destActual;
-            alCambiarDestinatarioRh(selDest);
+        const selEmpFilterDoc = document.getElementById("filtro-emp-doc");
+        if (selEmpFilterDoc) {
+            const empDocFiltActual = selEmpFilterDoc.value;
+            selEmpFilterDoc.innerHTML = '<option value="">Todos los colaboradores</option>' +
+                '<option value="__general__">Comunicados / Avisos Generales</option>' +
+                rhState.resumen_horas.map((e) => `<option value="${e.empleado_id}">${VetUI.escapeHtml(e.nombre)}</option>`).join("");
+            selEmpFilterDoc.value = empDocFiltActual;
         }
 
         renderizarBancoHoras();
         renderizarDocsRh();
         renderizarRolesRh();
-        renderizarInfoRh();
     } catch (err) {
         VetUI.toast(err.message, "error");
     }
@@ -370,27 +394,49 @@ function seleccionarEmpHoras(eid) {
 
 function renderizarDocsRh() {
     const tipo = document.getElementById("filtro-tipo-doc").value;
-    const q = document.getElementById("buscador-rh-docs").value.trim().toLowerCase();
+    const empFilt = document.getElementById("filtro-emp-doc").value;
 
     const filtrados = rhState.documentos.filter((d) => {
         if (tipo && d.tipo_documento !== tipo) return false;
-        if (q && !`${d.empleado_nombre} ${d.tipo_documento} ${d.motivo_resumen}`.toLowerCase().includes(q)) return false;
+        if (empFilt === "__general__" && d.empleado_id) return false;
+        if (empFilt && empFilt !== "__general__" && String(d.empleado_id) !== String(empFilt)) return false;
         return true;
     });
 
     document.getElementById("tbody-rh-docs").innerHTML = filtrados.map((d) => {
-        const linkHtml = d.url_storage
-            ? `<a href="${d.url_storage}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2"><i class="ti ti-file-text me-1"></i>Abrir</a>`
-            : '<span class="text-muted small">—</span>';
-        return `<tr data-doc-id="${d.id}" style="cursor:pointer;" title="Doble clic para ver detalle">
+        const badgeEstado = d.esta_firmado
+            ? '<span class="badge bg-success-lt text-success ms-1">Archivado</span>'
+            : '<span class="badge bg-warning-lt text-warning ms-1">Pendiente firma</span>';
+
+        const btnVer = d.url_ver
+            ? `<a href="${d.url_ver}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2"><i class="ti ti-eye me-1"></i>Ver</a>`
+            : "";
+
+        const btnSubir = !d.esta_firmado
+            ? `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 ms-1" onclick="abrirModalSubirFirmadoRh('${d.id}')"><i class="ti ti-upload me-1"></i>Subir Firmado</button>`
+            : "";
+
+        return `<tr data-doc-id="${d.id}" style="cursor:pointer;">
             <td class="text-nowrap small">${d.fecha_emision || "—"}</td>
-            <td><span class="badge bg-primary-lt text-primary">${VetUI.escapeHtml(d.tipo_documento)}</span></td>
+            <td>
+                <span class="badge bg-primary-lt text-primary">${VetUI.escapeHtml(d.tipo_documento)}</span>
+                ${badgeEstado}
+            </td>
             <td class="fw-semibold">${VetUI.escapeHtml(d.empleado_nombre)}</td>
             <td class="small text-muted">${VetUI.escapeHtml(d.area || d.puesto || "—")}</td>
             <td class="small">${VetUI.escapeHtml(d.motivo_resumen || "—")}</td>
-            <td class="text-end">${linkHtml}</td>
+            <td class="text-end text-nowrap">${btnVer}${btnSubir}</td>
         </tr>`;
-    }).join("") || '<tr><td colspan="6" class="text-center text-muted py-4">Sin documentos o actas registradas.</td></tr>';
+    }).join("") || '<tr><td colspan="6" class="text-center text-muted py-4">Sin documentos registrados.</td></tr>';
+}
+
+function abrirModalSubirFirmadoRh(docId) {
+    const d = rhState.documentos.find((x) => String(x.id) === String(docId));
+    document.getElementById("subir-firmado-doc-id").value = docId;
+    document.getElementById("subir-firmado-desc").textContent = d
+        ? `${d.tipo_documento} — ${d.empleado_nombre} (${d.fecha_emision})`
+        : "";
+    VetUI.abrirModal("modal-subir-firmado-rh");
 }
 
 document.getElementById("tbody-rh-docs").addEventListener("dblclick", (e) => {
@@ -402,7 +448,7 @@ document.getElementById("tbody-rh-docs").addEventListener("dblclick", (e) => {
         <div class="mb-2"><strong>Tipo:</strong> ${VetUI.escapeHtml(d.tipo_documento)} · <strong>Fecha:</strong> ${d.fecha_emision || "—"}</div>
         <div class="mb-2"><strong>Colaborador:</strong> ${VetUI.escapeHtml(d.empleado_nombre)} (${VetUI.escapeHtml(d.area || d.puesto || "General")})</div>
         <div class="border rounded p-2 bg-light mb-3" style="white-space: pre-wrap;">${VetUI.escapeHtml(d.motivo_resumen || "Sin descripción detallada.")}</div>
-        ${d.url_storage ? `<div class="text-end"><a href="${d.url_storage}" target="_blank" class="btn btn-sm btn-outline-primary"><i class="ti ti-external-link me-1"></i>Ver documento en Supabase Storage</a></div>` : ""}
+        ${d.url_ver ? `<div class="text-end"><a href="${d.url_ver}" target="_blank" class="btn btn-sm btn-outline-primary"><i class="ti ti-external-link me-1"></i>Ver PDF</a></div>` : ""}
     `;
     VetUI.abrirModal("modal-doc-rh");
 });
@@ -440,40 +486,19 @@ function renderizarRolesRh() {
     }).join("") || `<tr><td colspan="9" class="text-center text-muted py-4">Sin roles asignados en esta semana.</td></tr>`;
 }
 
-document.getElementById("info-rh-fecha").value = new Date().toISOString().slice(0, 10);
-
-function renderizarInfoRh() {
-    const infoDocs = rhState.documentos.filter((d) =>
-        (d.ruta_local && d.ruta_local.startsWith("rh/documentos/")) ||
-        ["Comunicado", "Circular", "Aviso", "Memorándum", "Lineamiento"].includes(d.tipo_documento)
-    );
-    document.getElementById("tbody-rh-info").innerHTML = infoDocs.map((d) => {
-        const url = d.url_storage || (d.ruta_local ? `/uploads/ver/${d.ruta_local}` : "");
-        const btnPdf = url
-            ? `<a href="${url}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2"><i class="ti ti-file-type-pdf me-1"></i>Ver PDF</a>`
-            : '<span class="text-muted small">—</span>';
-        return `<tr>
-            <td class="text-nowrap small">${d.fecha_emision || "—"}</td>
-            <td><span class="badge bg-info-lt text-info">${VetUI.escapeHtml(d.tipo_documento)}</span></td>
-            <td class="small">${VetUI.escapeHtml(d.motivo_resumen || "—")}</td>
-            <td class="text-end">${btnPdf}</td>
-        </tr>`;
-    }).join("") || '<tr><td colspan="4" class="text-center text-muted py-4">Aún no has generado documentos informativos.</td></tr>';
-}
-
 document.getElementById("form-info-rh")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const tipo = document.getElementById("info-rh-tipo").value;
+    const empId = document.getElementById("info-rh-emp-id").value;
+    if (tipo !== "Comunicado General" && !empId) {
+        VetUI.toast("Selecciona un colaborador para este formato.", "warn");
+        return;
+    }
     const btn = document.getElementById("btn-generar-info-rh");
     try {
-        const res = await VetUI.api("/rh/generar-informativo", {
-            method: "POST",
-            body: new FormData(e.target),
-        }, btn);
+        const res = await VetUI.api("/rh/generar-documento", { method: "POST", body: new FormData(e.target) }, btn);
         if (!res) return;
-        e.target.reset();
-        document.getElementById("info-rh-emp-id").value = "";
-        document.getElementById("info-rh-fecha").value = new Date().toISOString().slice(0, 10);
-        VetUI.toast("PDF generado y guardado", "ok");
+        VetUI.toast("Borrador PDF generado en uploads/rh. Imprímelo para firma.", "ok", 3500);
         await cargarDatosRh();
         if (res.url) window.open(res.url, "_blank");
     } catch (err) {
@@ -481,12 +506,22 @@ document.getElementById("form-info-rh")?.addEventListener("submit", async (e) =>
     }
 });
 
-function alCambiarDestinatarioRh(sel) {
-    const opt = sel.options[sel.selectedIndex];
-    const empId = opt ? (opt.dataset.empId || "") : "";
-    const hid = document.getElementById("info-rh-emp-id");
-    if (hid) hid.value = empId;
-}
+document.getElementById("form-subir-firmado-rh")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-confirmar-firmado-rh");
+    try {
+        const res = await VetUI.api("/rh/subir-firmado", { method: "POST", body: new FormData(e.target) }, btn);
+        if (!res) return;
+        e.target.reset();
+        VetUI.cerrarModal("modal-subir-firmado-rh");
+        VetUI.toast("Documento firmado archivado en Supabase y borrador eliminado.", "ok", 3500);
+        await cargarDatosRh();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+});
+
+cargarPlantillaRh(document.getElementById("info-rh-tipo").value);
 cargarDatosRh();
 </script>
 {% endblock %}

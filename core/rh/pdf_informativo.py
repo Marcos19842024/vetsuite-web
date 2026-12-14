@@ -1,133 +1,306 @@
 # core/rh/pdf_informativo.py
-"""Generador de PDFs informativos (comunicados, circulares, avisos) para RH."""
+"""Generador de PDFs legales de RH compatible con la app de escritorio."""
 from __future__ import annotations
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
+import io
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import letter
+from reportlab.lib.pagesizes import letter, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
-from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-MESES_ES = [
-    "enero", "febrero", "marzo", "abril", "mayo", "junio",
-    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
-]
+PLANTILLAS_TEXTO = {
+    "Llamada de Atención": (
+        "ASUNTO: AMONESTACIÓN ESCRITA Y LLAMADA DE ATENCIÓN FORMAL.\n\n"
+        "Con fundamento en lo dispuesto por los artículos 134 fracciones I, II y III, y 135 de la Ley Federal del Trabajo, "
+        "así como en las disposiciones vigentes del Reglamento Interior de Trabajo y las Políticas Operativas de esta "
+        "institución, se emite la presente LLAMADA DE ATENCIÓN derivada de los siguientes hechos:\n\n"
+        "[DESCRIBIR AQUÍ LA FALTA, RETARDO, OMISIÓN OPERATIVA O INCUMPLIMIENTO DETECTADO]\n\n"
+        "Lo anterior constituye una contravención a sus obligaciones laborales de desempeñar el servicio bajo la dirección "
+        "del patrón con la intensidad, cuidado y esmero apropiados. Se le exhorta formalmente a corregir de inmediato su "
+        "conducta y apegarse estrictamente a los protocolos internos.\n\n"
+        "Se hace de su conocimiento que la presente constancia se integrará a su expediente laboral y que la reincidencia "
+        "en estas conductas dará lugar al levantamiento de un Acta Administrativa y a la aplicación de las medidas "
+        "disciplinarias correspondientes conforme a la Ley Federal del Trabajo."
+    ),
+    "Acta Administrativa": (
+        "En la ciudad de San Francisco de Campeche, Campeche, siendo las ___:___ horas del día de su fecha, reunidos en las "
+        "instalaciones que ocupa el Departamento de Recursos Humanos, comparecen el representante de la Administración, el "
+        "colaborador señalado al rubro y dos testigos de asistencia, con el objeto de instrumentar la presente ACTA "
+        "ADMINISTRATIVA en términos de los artículos 47, 134, 135 y 422 de la Ley Federal del Trabajo y el Reglamento "
+        "Interior de Trabajo vigente.\n\n"
+        "HECHOS QUE MOTIVAN LA PRESENTE ACTA:\n"
+        "[DETALLAR CON PRECISIÓN FECHA, HORA, LUGAR, CIRCUNSTANCIAS DE MODO Y PRUEBAS DE LA FALTA COMETIDA]\n\n"
+        "USO DE LA PALABRA AL COLABORADOR (GARANTÍA DE AUDIENCIA):\n"
+        "Acto seguido, se concede el uso de la voz al colaborador para que manifieste lo que a su derecho convenga respecto "
+        "a los hechos imputados, quien declara: '[ESCRIBIR AQUÍ LA DECLARACIÓN DEL COLABORADOR]'.\n\n"
+        "DECLARACIÓN DE LOS TESTIGOS:\n"
+        "Los testigos presentes ratifican haber presenciado los hechos asentados en el cuerpo de la presente actuación.\n\n"
+        "No habiendo más hechos que hacer constar, se cierra la presente Acta Administrativa previa lectura de su contenido, "
+        "firmando al margen y al calce los que en ella intervinieron para los efectos legales y administrativos a que haya lugar."
+    ),
+    "Cambio de Horario": (
+        "ASUNTO: NOTIFICACIÓN DE MODIFICACIÓN DE JORNADA Y HORARIO DE LABORES.\n\n"
+        "Con fundamento en los artículos 25 fracción V, 59 y 60 de la Ley Federal del Trabajo, y de conformidad con las "
+        "cláusulas establecidas en su Contrato Individual de Trabajo y el Reglamento Interior vigente, por medio de la "
+        "presente se le notifica formalmente la actualización de su horario laboral, el cual entrará en vigor a partir "
+        "del día [DD/MM/AAAA], quedando establecido bajo las siguientes condiciones:\n\n"
+        "- Jornada y Horario Asignado: [EJ. LUNES A VIERNES DE 09:00 A 17:00 HRS / SÁBADO DE 09:00 A 14:00 HRS]\n"
+        "- Tiempo de descanso / alimentos: [EJ. 30 MINUTOS INTERMEDIOS]\n"
+        "- Día de descanso semanal: [EJ. DOMINGO]\n"
+        "- Motivo operativo: [REORGANIZACIÓN DE ÁREAS / NECESIDADES DEL SERVICIO / ACUERDO ENTRE PARTES]\n\n"
+        "El presente ajuste respeta íntegramente los límites máximos de la jornada legal establecidos en la Ley Federal del "
+        "Trabajo. Agradecemos su puntualidad y compromiso en el cumplimiento de esta nueva programación."
+    ),
+    "Comunicado General": (
+        "COMUNICADO OFICIAL DE RECURSOS HUMANOS Y ADMINISTRACIÓN.\n\n"
+        "A todo el personal colaborador de la institución:\n\n"
+        "Con fundamento en las facultades de organización y dirección previstas en la Ley Federal del Trabajo y el "
+        "Reglamento Interior de Trabajo vigente, se hace de su conocimiento la siguiente disposición interna de observancia "
+        "obligatoria para todas las áreas operativas y administrativas:\n\n"
+        "[REDACTAR AQUÍ EL AVISO, POLÍTICA INTERNA, PROTOCOLO O DISPOSICIÓN OFICIAL]\n\n"
+        "El cumplimiento puntual de estas medidas garantiza la seguridad, el orden operativo y la calidad en nuestro "
+        "servicio. Cualquier duda respecto a la aplicación del presente comunicado deberá canalizarse directamente con el "
+        "Departamento de Recursos Humanos."
+    ),
+        "Circular": (
+        "CIRCULAR INTERNA DE RECURSOS HUMANOS Y ADMINISTRACIÓN.\n\n"
+        "A todo el personal colaborador de la clínica:\n\n"
+        "Por medio de la presente circular se comunica la siguiente instrucción operativa que deberá observarse "
+        "a partir de la fecha de emisión:\n\n"
+        "[REDACTAR AQUÍ LAS INSTRUCCIONES O PROCEDIMIENTOS DE LA CIRCULAR]\n\n"
+        "Agradecemos su colaboración y estricto apego a lo dispuesto en este documento."
+    ),
+    "Aviso": (
+        "AVISO INFORMATIVO.\n\n"
+        "Se hace del conocimiento de todo el personal colaborador lo siguiente:\n\n"
+        "[REDACTAR AQUÍ EL AVISO GENERAL, FECHA DE EVENTO, SUSPENSIÓN O RECORDATORIO]\n\n"
+        "Para cualquier aclaración favor de acudir con la Administración."
+    ),
+    "Memorándum": (
+        "MEMORÁNDUM INTERNO.\n\n"
+        "Por medio del presente memorándum se le solicita atender de manera puntual la siguiente indicación "
+        "relacionada con sus actividades y responsabilidades dentro de su área:\n\n"
+        "[DETALLAR AQUÍ LA INDICACIÓN, SEGUIMIENTO O REQUERIMIENTO ESPECÍFICO]\n\n"
+        "Sin más por el momento, quedo atento(a) al cumplimiento de lo aquí señalado."
+    ),
+    "Lineamiento": (
+        "LINEAMIENTO OPERATIVO Y DE CONDUCTA.\n\n"
+        "Con fundamento en el Reglamento Interior de Trabajo vigente, se establece el siguiente lineamiento "
+        "de observancia general para el correcto desempeño de las funciones en la clínica:\n\n"
+        "[DESCRIBIR AQUÍ LAS REGLAS, POLÍTICAS O ESTÁNDARES DE OPERACIÓN]\n\n"
+        "La supervisión y cumplimiento del presente lineamiento queda a cargo de las jefaturas de área y Administración."
+    ),
+}
 
-def _fecha_larga_es(fecha_iso: str) -> str:
-    try:
-        d = date.fromisoformat(fecha_iso[:10])
-        return f"{d.day} de {MESES_ES[d.month - 1]} de {d.year}"
-    except Exception:
-        return fecha_iso
-
-def generar_pdf_informativo(
+def generar_pdf_borrador_rh(
     ruta_destino: Path,
+    empleado: dict | None,
     tipo_documento: str,
-    titulo: str,
-    destinatario: str,
-    fecha_iso: str,
-    cuerpo: str,
-    emisor: str = "Dirección / Administración — Clínica Veterinaria Baalak",
+    cuerpo_texto: str,
+    empleados_activos: list[dict] | None = None,
+    alcance_comunicado: str = "TODO EL PERSONAL COLABORADOR",
 ) -> Path:
     ruta_destino.parent.mkdir(parents=True, exist_ok=True)
+    es_comunicado = empleado is None or tipo_documento == "Comunicado General"
+
     doc = SimpleDocTemplate(
         str(ruta_destino),
         pagesize=letter,
-        leftMargin=2.2 * cm,
-        rightMargin=2.2 * cm,
-        topMargin=2.0 * cm,
-        bottomMargin=2.0 * cm,
+        leftMargin=1.8 * cm,
+        rightMargin=1.8 * cm,
+        topMargin=1.5 * cm,
+        bottomMargin=1.8 * cm,
     )
     styles = getSampleStyleSheet()
 
-    st_clinica = ParagraphStyle(
-        "ClinicaHeader",
-        parent=styles["Heading1"],
-        fontName="Helvetica-Bold",
-        fontSize=14,
-        textColor=colors.HexColor("#1e293b"),
-        spaceAfter=2,
-    )
-    st_sub = ParagraphStyle(
-        "ClinicaSub",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=9,
-        textColor=colors.HexColor("#64748b"),
-        spaceAfter=8,
-    )
-    st_tipo = ParagraphStyle(
-        "DocTipo",
-        parent=styles["Heading2"],
-        fontName="Helvetica-Bold",
-        fontSize=12,
-        alignment=1,  # centrado
-        textColor=colors.HexColor("#0f172a"),
-        spaceBefore=8,
-        spaceAfter=4,
-    )
-    st_asunto = ParagraphStyle(
-        "DocAsunto",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=11,
-        alignment=1,
-        textColor=colors.HexColor("#1e40af"),
-        spaceAfter=14,
-    )
-    st_meta = ParagraphStyle(
-        "DocMeta",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=10,
-        leading=14,
-        spaceAfter=12,
-    )
-    st_cuerpo = ParagraphStyle(
-        "DocCuerpo",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=10.5,
-        leading=15.5,
-        alignment=4,  # justificado
-        spaceAfter=10,
-    )
-    st_firma = ParagraphStyle(
-        "DocFirma",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=10,
-        alignment=1,
-        spaceBefore=36,
-    )
+    st_emp = ParagraphStyle("EmpH", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=13, textColor=colors.HexColor("#1e293b"), spaceAfter=1)
+    st_sub = ParagraphStyle("EmpSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, textColor=colors.HexColor("#64748b"), spaceAfter=6)
+    st_tit = ParagraphStyle("DocTit", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=12, alignment=1, textColor=colors.HexColor("#0f172a"), spaceBefore=6, spaceAfter=8)
+    st_cuerpo = ParagraphStyle("DocCuerpo", parent=styles["Normal"], fontName="Helvetica", fontSize=10, leading=14.5, alignment=4, spaceAfter=8)
+    st_firma = ParagraphStyle("DocFirma", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9, alignment=1, leading=12)
+    st_firma_sub = ParagraphStyle("DocFirmaSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8, alignment=1, textColor=colors.HexColor("#475569"))
+
+    fecha_actual = datetime.now().strftime("%d/%m/%Y")
 
     elementos = [
-        Paragraph("CLÍNICA VETERINARIA BAALAK · ANIMALIA PRADO", st_clinica),
-        Paragraph("Departamento de Recursos Humanos y Administración · San Francisco de Campeche, Campeche", st_sub),
-        HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#1e293b"), spaceAfter=10),
-        Paragraph(escape(tipo_documento.upper()), st_tipo),
-        Paragraph(escape(titulo), st_asunto),
-        Paragraph(
-            f"<b>Lugar y fecha:</b> San Francisco de Campeche, Camp., a {_fecha_larga_es(fecha_iso)}<br/>"
-            f"<b>Dirigido a:</b> {escape(destinatario or 'Todo el personal')}",
-            st_meta,
-        ),
+        Paragraph("CLÍNICA VETERINARIA BAALAK · ANIMALIA PRADO", st_emp),
+        Paragraph("Departamento de Recursos Humanos · San Francisco de Campeche, Campeche", st_sub),
+        HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#2563eb"), spaceAfter=8),
+        Paragraph(escape(tipo_documento.upper()), st_tit),
     ]
 
-    for parrafo in (cuerpo or "").strip().split("\n"):
-        linea = parrafo.strip()
-        if linea:
-            elementos.append(Paragraph(escape(linea), st_cuerpo))
-        else:
-            elementos.append(Spacer(1, 0.25 * cm))
+    if es_comunicado:
+        elementos.append(Paragraph(f"<para align='right'><b>San Francisco de Campeche, Campeche a {fecha_actual}</b></para>", st_sub))
+        elementos.append(Paragraph(f"<b>DIRIGIDO A: {escape(alcance_comunicado.upper())}</b>", styles["Normal"]))
+        elementos.append(Spacer(1, 0.35 * cm))
+    else:
+        assert empleado is not None
+        ficha_data = [
+            [
+                Paragraph(f"<b>Colaborador:</b> {escape(empleado.get('nombre_completo', ''))}", styles["Normal"]),
+                Paragraph(f"<b>Fecha:</b> {fecha_actual}", styles["Normal"]),
+            ],
+            [
+                Paragraph(f"<b>Puesto:</b> {escape(empleado.get('puesto', ''))}  |  <b>Área:</b> {escape(empleado.get('area', ''))}", styles["Normal"]),
+                Paragraph(f"<b>ID Empleado:</b> {escape(str(empleado.get('numero_empleado', '')))}", styles["Normal"]),
+            ],
+        ]
+        t_ficha = Table(ficha_data, colWidths=[11.5 * cm, 6.4 * cm])
+        t_ficha.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        elementos.append(t_ficha)
+        elementos.append(Spacer(1, 0.45 * cm))
 
-    elementos.append(Spacer(1, 0.8 * cm))
-    elementos.append(Paragraph("A T E N T A M E N T E", st_firma))
+    for linea in (cuerpo_texto or "").strip().split("\n"):
+        txt = linea.strip()
+        if txt:
+            elementos.append(Paragraph(escape(txt), st_cuerpo))
+        else:
+            elementos.append(Spacer(1, 0.2 * cm))
+
     elementos.append(Spacer(1, 0.9 * cm))
-    elementos.append(Paragraph(f"________________________________________<br/>{escape(emisor)}", st_firma))
+
+    if es_comunicado:
+        elementos.append(Paragraph("_________________________________________", st_firma))
+        elementos.append(Paragraph("Departamento de Recursos Humanos / Administración", st_firma))
+        elementos.append(Spacer(1, 0.6 * cm))
+
+        activos = empleados_activos or []
+        if activos:
+            elementos.append(Paragraph("<b>LISTA DE COLABORADORES ENTERADOS (FIRMA DE CONFORMIDAD)</b>", styles["Normal"]))
+            elementos.append(Spacer(1, 0.2 * cm))
+            filas_tabla = [["ID", "Nombre Completo", "Área", "Firma de Enterado"]]
+            for emp_item in activos:
+                filas_tabla.append([
+                    str(emp_item.get("numero_empleado") or ""),
+                    emp_item.get("nombre_completo") or "",
+                    emp_item.get("area") or "",
+                    "",
+                ])
+            t_ent = Table(filas_tabla, colWidths=[2.2 * cm, 7.2 * cm, 3.5 * cm, 5.0 * cm], repeatRows=1)
+            t_ent.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                ("ALIGN", (0, 0), (0, -1), "CENTER"),
+                ("ALIGN", (2, 0), (2, -1), "CENTER"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ]))
+            elementos.append(t_ent)
+    else:
+        assert empleado is not None
+        t_firmas = Table(
+            [
+                [
+                    Paragraph("___________________________________", st_firma),
+                    Paragraph("___________________________________", st_firma),
+                ],
+                [
+                    Paragraph(escape(empleado.get("nombre_completo", "")), st_firma),
+                    Paragraph("Departamento de Recursos Humanos", st_firma),
+                ],
+                [
+                    Paragraph("Firma de Enterado del Colaborador", st_firma_sub),
+                    Paragraph("Representante Patronal / Administración", st_firma_sub),
+                ],
+            ],
+            colWidths=[8.95 * cm, 8.95 * cm],
+        )
+        t_firmas.setStyle(TableStyle([
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ]))
+        elementos.append(t_firmas)
+
+        if "acta" in tipo_documento.lower():
+            elementos.append(Spacer(1, 1.1 * cm))
+            t_testigos = Table(
+                [
+                    [
+                        Paragraph("___________________________________", st_firma),
+                        Paragraph("___________________________________", st_firma),
+                    ],
+                    [
+                        Paragraph("Testigo de Asistencia 1", st_firma),
+                        Paragraph("Testigo de Asistencia 2", st_firma),
+                    ],
+                ],
+                colWidths=[8.95 * cm, 8.95 * cm],
+            )
+            t_testigos.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER")]))
+            elementos.append(t_testigos)
 
     doc.build(elementos)
     return ruta_destino
+
+
+def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
+    buf = io.BytesIO()
+    es_roles = (vista == "roles")
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=landscape(letter) if es_roles else letter,
+        leftMargin=1.2 * cm,
+        rightMargin=1.2 * cm,
+        topMargin=1.2 * cm,
+        bottomMargin=1.2 * cm,
+    )
+    styles = getSampleStyleSheet()
+    elementos = [
+        Paragraph("<b>CLÍNICA VETERINARIA BAALAK · ANIMALIA PRADO</b>", styles["Heading3"]),
+    ]
+
+    if es_roles:
+        elementos.append(Paragraph(f"Rol de Turnos Semanal — W{data['semana']:02d} ({data['anio']}) · {data['rango_legible']}", styles["Normal"]))
+        elementos.append(Spacer(1, 0.3 * cm)) # type: ignore
+        dias_nom = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+        th = ["Colaborador", "Área / Puesto"] + [f"{dias_nom[i]} {d[8:10]}/{d[5:7]}" for i, d in enumerate(data["dias_semana"])]
+        rows = [th]
+        for f in data["filas_roles"]:
+            rows.append([f["nombre"], f["area"] or f["puesto"] or "—"] + [c["turno"] or "—" for c in f["celdas"]])
+        t = Table(rows, colWidths=[5.2 * cm, 3.8 * cm] + [2.3 * cm] * 7, repeatRows=1)
+    else:
+        elementos.append(Paragraph(f"Reporte Consolidado de Banco de Horas · Emitido: {datetime.now().strftime('%d/%m/%Y')}", styles["Normal"]))
+        elementos.append(Spacer(1, 0.3 * cm)) # type: ignore
+        rows = [["No. Emp", "Colaborador", "Área / Puesto", "Acumuladas", "Canjeadas", "Saldo Actual"]]
+        for r in data["resumen_horas"]:
+            rows.append([
+                r["numero_empleado"] or "—",
+                r["nombre"],
+                r["area"] or r["puesto"] or "—",
+                f"{r['acumuladas']:.1f} h",
+                f"{r['canjeadas']:.1f} h",
+                f"{r['saldo']:.1f} h",
+            ])
+        t = Table(rows, colWidths=[2.0 * cm, 6.2 * cm, 4.5 * cm, 2.2 * cm, 2.2 * cm, 2.2 * cm], repeatRows=1)
+
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("ALIGN", (2 if not es_roles else 2, 0), (-1, -1), "CENTER" if es_roles else "RIGHT"),
+        ("ALIGN", (0, 0), (1, -1), "LEFT"),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    elementos.append(t) # type: ignore
+    doc.build(elementos) # type: ignore
+    buf.seek(0)
+    return buf
