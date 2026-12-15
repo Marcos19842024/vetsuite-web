@@ -296,12 +296,14 @@
 
 {% call ui.modal("modal-generar-doc-rh", "Generar Formato Oficial (PDF)", "lg") %}
     <form id="form-info-rh" class="row g-2">
+        <input type="hidden" name="doc_id" id="doc-rh-edit-id" value="0">
         <div class="col-md-5">
             <label class="form-label small fw-bold">1. Tipo de Formato *</label>
             <select name="tipo_documento" id="info-rh-tipo" class="form-select form-select-sm" onchange="cargarPlantillaRh(this.value)">
                 <option value="Llamada de Atención">Llamada de Atención</option>
                 <option value="Acta Administrativa">Acta Administrativa</option>
                 <option value="Cambio de Horario">Cambio de Horario</option>
+                <option value="Comisión Temporal">Comisión Temporal (Cobertura de Área)</option>
                 <option value="Comunicado General">Comunicado General</option>
                 <option value="Circular">Circular</option>
                 <option value="Aviso">Aviso</option>
@@ -322,6 +324,48 @@
                 <option value="TODO EL PERSONAL COLABORADOR — BAALAK CENTRAL">Todo el personal — Baalak Central</option>
                 <option value="TODO EL PERSONAL COLABORADOR — BAALAK PRADO">Todo el personal — Baalak Prado</option>
             </select>
+        </div>
+        <div id="asistente-comision-rh" class="card bg-light border mb-3 d-none">
+            <div class="card-body py-2 px-3">
+                <div class="fw-semibold text-primary small mb-2">
+                <i class="ti ti-wand me-1"></i>Llenado automático de Comisión Temporal
+                </div>
+                <div class="row g-2">
+                <div class="col-md-6">
+                    <label class="form-label small mb-1">Colaborador ausente (incapacidad)</label>
+                    <select id="com-ausente" class="form-select form-select-sm" onchange="actualizarTextoComision()">
+                    <option value="">— Seleccionar de la lista —</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small mb-1">Área a cubrir</label>
+                    <input type="text" id="com-area" class="form-control form-control-sm" placeholder="Ej. Recepción / Hospitalización" oninput="actualizarTextoComision()">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small mb-1">Fecha inicio</label>
+                    <input type="date" id="com-inicio" class="form-control form-control-sm" onchange="actualizarTextoComision()">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small mb-1">Fecha término</label>
+                    <input type="date" id="com-fin" class="form-control form-control-sm" onchange="actualizarTextoComision()">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small mb-1">Fecha reincorporación</label>
+                    <input type="date" id="com-regreso" class="form-control form-control-sm" onchange="actualizarTextoComision()">
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label small mb-1">Modalidad</label>
+                    <select id="com-modalidad" class="form-select form-select-sm" onchange="actualizarTextoComision()">
+                    <option value="Cobertura total del área">Cobertura total del área</option>
+                    <option value="Apoyo parcial dentro de su turno">Apoyo parcial dentro de su turno</option>
+                    </select>
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label small mb-1">Horario temporal / Bloques</label>
+                    <input type="text" id="com-horario" class="form-control form-control-sm" placeholder="Ej. 09:00 a 17:00 hrs (30 min comida)" oninput="actualizarTextoComision()">
+                </div>
+                </div>
+            </div>
         </div>
         <div class="col-12 mt-2">
             <label class="form-label small fw-bold">3. Contenido del documento *</label>
@@ -547,6 +591,10 @@ function renderizarDocsRh() {
             ? `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 ms-1" onclick="abrirModalSubirFirmadoRh('${d.id}')"><i class="ti ti-upload me-1"></i>Subir Firmado</button>`
             : "";
 
+        const btnEdit = !d.esta_firmado
+            ?`<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1" title="Editar texto y regenerar PDF" onclick='editarDocumentoRh(${JSON.stringify(d)})'><i class="ti ti-edit"></i></button>`
+            : "";
+            
         const btnDel = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-1" onclick="eliminarDocumentoRh(${d.id})" title="Eliminar documento"><i class="ti ti-trash"></i></button>`;
 
         return `<tr data-doc-id="${d.id}" style="cursor:pointer;">
@@ -558,7 +606,7 @@ function renderizarDocsRh() {
             <td class="fw-semibold">${VetUI.escapeHtml(d.empleado_nombre)}</td>
             <td class="small text-muted">${VetUI.escapeHtml(d.area || d.puesto || "—")}</td>
             <td class="small">${VetUI.escapeHtml(d.motivo_resumen || "—")}</td>
-            <td class="text-end text-nowrap">${btnVer}${btnSubir}${btnDel}</td>
+            <td class="text-end text-nowrap">${btnVer}${btnSubir}${btnEdit}${btnDel}</td>
         </tr>`;
 
     }).join("") || '<tr><td colspan="6" class="text-center text-muted py-4">Sin documentos registrados.</td></tr>';
@@ -833,6 +881,91 @@ document.getElementById("form-turno-rh")?.addEventListener("submit", async (e) =
     } catch (err) {
         VetUI.toast(err.message, "error");
     }
+});
+
+function fmtFechaMx(iso) {
+  if (!iso) return "[DD/MM/AAAA]";
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function actualizarTextoComision() {
+  const modal = document.getElementById("modal-generar-doc-rh");
+  const textarea = modal.querySelector("textarea[name='cuerpo']");
+  const base = ({{ plantillas_texto | tojson | safe }})["Comisión Temporal"] || "";
+
+  const ausente = document.getElementById("com-ausente").value || "[NOMBRE DEL COLABORADOR AUSENTE]";
+  const area = document.getElementById("com-area").value.trim() || "[ÁREA A CUBRIR]";
+  const fIni = document.getElementById("com-inicio").value;
+  const fFin = document.getElementById("com-fin").value;
+  const fReg = document.getElementById("com-regreso").value;
+  const mod = document.getElementById("com-modalidad").value;
+  const hor = document.getElementById("com-horario").value.trim() || "[HORARIO ASIGNADO]";
+
+  let dias = "[N]";
+  if (fIni && fFin) {
+    const diff = Math.round((new Date(fFin + "T00:00:00") - new Date(fIni + "T00:00:00")) / 86400000) + 1;
+    dias = diff > 0 ? String(diff) : "1";
+  }
+
+  textarea.value = base
+    .replace("{ausente}", ausente)
+    .replace("{area_cubrir}", area)
+    .replace("{fecha_inicio}", fmtFechaMx(fIni))
+    .replace("{fecha_fin}", fmtFechaMx(fFin))
+    .replace("{dias}", dias)
+    .replace("{modalidad}", mod)
+    .replace("{horario}", hor)
+    .replace("{fecha_regreso}", fmtFechaMx(fReg));
+}
+
+function editarDocumentoRh(doc) {
+  const modalEl = document.getElementById("modal-generar-doc-rh");
+  document.getElementById("doc-rh-edit-id").value = doc.id;
+
+  const selTipo = modalEl.querySelector("select[name='tipo_documento']");
+  selTipo.value = doc.tipo_documento;
+  selTipo.dispatchEvent(new Event("change"));
+
+  const selEmp = modalEl.querySelector("select[name='empleado_id']");
+  if (selEmp) selEmp.value = doc.empleado_id || "";
+
+  const textarea = modalEl.querySelector("textarea[name='cuerpo']");
+  textarea.value = doc.cuerpo_texto || doc.motivo_resumen || "";
+
+  document.getElementById("asistente-comision-rh").classList.add("d-none");
+  new bootstrap.Modal(modalEl).show();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const modalEl = document.getElementById("modal-generar-doc-rh");
+  const selTipo = modalEl?.querySelector("select[name='tipo_documento']");
+  if (!selTipo) return;
+
+  // Reiniciar doc_id a 0 cada vez que se cierre el modal
+  modalEl.addEventListener("hidden.bs.modal", () => {
+    document.getElementById("doc-rh-edit-id").value = "0";
+  });
+
+  selTipo.addEventListener("change", () => {
+    const panel = document.getElementById("asistente-comision-rh");
+    const esComision = selTipo.value === "Comisión Temporal";
+    panel.classList.toggle("d-none", !esComision);
+
+    if (esComision) {
+      // Toma los colaboradores directamente de tu select original de colaboradores
+      const selEmpOrig = modalEl.querySelector("select[name='empleado_id']");
+      const selAusente = document.getElementById("com-ausente");
+      if (selEmpOrig && selAusente) {
+        selAusente.innerHTML = Array.from(selEmpOrig.options)
+          .map(o => `<option value="${o.value ? o.textContent.trim() : ''}">${o.textContent}</option>`)
+          .join("");
+      }
+      if (document.getElementById("doc-rh-edit-id").value === "0") {
+        actualizarTextoComision();
+      }
+    }
+  });
 });
 
 cargarPlantillaRh(document.getElementById("info-rh-tipo").value);

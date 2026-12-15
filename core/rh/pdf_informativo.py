@@ -93,6 +93,20 @@ PLANTILLAS_TEXTO = {
         "[DESCRIBIR AQUÍ LAS REGLAS, POLÍTICAS O ESTÁNDARES DE OPERACIÓN]\n\n"
         "La supervisión y cumplimiento del presente lineamiento queda a cargo de las jefaturas de área y Administración."
     ),
+    "Comisión Temporal": (
+        "ASUNTO: ASIGNACIÓN TEMPORAL DE FUNCIONES Y/O AJUSTE OPERATIVO DE HORARIO.\n\n"
+        "Con fundamento en las facultades de organización operativa previstas en la Ley Federal del Trabajo y en el "
+        "Reglamento Interior de Trabajo vigente, derivado de la incapacidad temporal de {ausente}, "
+        "por medio de la presente se le notifica su comisión temporal para apoyar en las actividades del área de "
+        "{area_cubrir} durante los días {fecha_inicio} al {fecha_fin} (un total de {dias} día(s)).\n\n"
+        "CONDICIONES DE LA COBERTURA Y HORARIO:\n"
+        "- Modalidad de cobertura: {modalidad}\n"
+        "- Horario asignado durante la comisión: {horario}\n"
+        "- Fecha de reincorporación a sus funciones y horario habituales: {fecha_regreso}\n\n"
+        "Se hace constar que la presente medida responde estrictamente a una contingencia operativa temporal, "
+        "respeta los límites máximos de su jornada legal y no modifica su puesto titular, antigüedad, salario base "
+        "ni prestaciones vigentes. Agradecemos de antemano su disposición y trabajo en equipo."
+    ),
 }
 
 def generar_pdf_borrador_rh(

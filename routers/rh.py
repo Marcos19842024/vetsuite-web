@@ -49,16 +49,115 @@ def index(request: Request, anio: int | None = None, semana: int | None = None):
         },
     )
 
+def _asegurar_col_cuerpo(conn):
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(rh_documentos)").fetchall()]
+    if "cuerpo_texto" not in cols:
+        conn.execute("ALTER TABLE rh_documentos ADD COLUMN cuerpo_texto TEXT DEFAULT ''")
+        conn.commit()
+
 @router.get("/datos")
 def datos_rh(anio: int | None = None, semana: int | None = None):
     if anio is None or semana is None:
         anio, semana = semana_actual()
     data = obtener_datos_rh_local(anio, semana)
+
+    conn = get_conn()
+    try:
+        _asegurar_col_cuerpo(conn)
+        cuerpos = {
+            r["id"]: (r["cuerpo_texto"] or "")
+            for r in conn.execute("SELECT id, cuerpo_texto FROM rh_documentos").fetchall()
+        }
+        for d in data.get("documentos", []):
+            d["cuerpo_texto"] = cuerpos.get(d["id"], "")
+    finally:
+        conn.close()
+
     data["ok"] = True
     data["anio"] = anio
     data["semana"] = semana
     data["rango_legible"] = rango_semana_legible(anio, semana)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+@router.post("/generar-documento")
+def generar_documento_rh(
+    doc_id: int = Form(0),
+    tipo_documento: str = Form(...),
+    empleado_id: str = Form(""),
+    alcance_comunicado: str = Form("TODO EL PERSONAL COLABORADOR"),
+    cuerpo: str = Form(...),
+):
+    cuerpo_limpio = cuerpo.strip()
+    if not cuerpo_limpio:
+        raise HTTPException(400, "El contenido del documento no puede estar vacío.")
+
+    conn = get_conn()
+    try:
+        _asegurar_col_cuerpo(conn)
+        activos = [
+            dict(r) for r in conn.execute(
+                "SELECT * FROM rh_empleados WHERE UPPER(estatus) != 'BAJA' ORDER BY nombre_completo"
+            ).fetchall()
+        ]
+        es_general = (tipo_documento in TIPOS_GENERALES) or not empleado_id.strip()
+        empleado = None
+        if not es_general:
+            row = conn.execute("SELECT * FROM rh_empleados WHERE id=?", (int(empleado_id),)).fetchone()
+            if not row:
+                raise HTTPException(404, "Colaborador no encontrado.")
+            empleado = dict(row)
+
+        carpeta = _carpeta_destino_rh(empleado, tipo_documento)
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        nombre_pdf = f"BORRADOR_{_limpiar_nombre_rh(tipo_documento)}_{timestamp}.pdf"
+        ruta_abs = carpeta / nombre_pdf
+
+        generar_pdf_borrador_rh(
+            ruta_destino=ruta_abs,
+            empleado=empleado,
+            tipo_documento=tipo_documento.strip(),
+            cuerpo_texto=cuerpo_limpio,
+            empleados_activos=activos,
+            alcance_comunicado=alcance_comunicado,
+        )
+
+        ruta_rel = ruta_abs.relative_to(UPLOADS_DIR).as_posix()
+        url_ver = f"/uploads/ver/{ruta_rel}"
+        resumen = cuerpo_limpio[:140] + ("..." if len(cuerpo_limpio) > 140 else "")
+
+        if doc_id and doc_id > 0:
+            viejo = conn.execute("SELECT ruta_local FROM rh_documentos WHERE id=?", (doc_id,)).fetchone()
+            if viejo and viejo["ruta_local"]:
+                archivo_viejo = (UPLOADS_DIR / viejo["ruta_local"]).resolve()
+                if str(archivo_viejo).startswith(str(RH_DIR.resolve())) and archivo_viejo.exists():
+                    archivo_viejo.unlink(missing_ok=True)
+
+            conn.execute(
+                """UPDATE rh_documentos
+                   SET empleado_id=?, tipo_documento=?, motivo_resumen=?, cuerpo_texto=?, ruta_local=?, url_archivo=?, firmado=0
+                   WHERE id=?""",
+                (None if es_general else empleado["id"], tipo_documento.strip(), resumen, cuerpo_limpio, ruta_rel, url_ver, doc_id), # type: ignore
+            )
+        else:
+            conn.execute(
+                """INSERT INTO rh_documentos
+                   (empleado_id, tipo_documento, fecha_emision, motivo_resumen, cuerpo_texto, ruta_local, url_archivo, firmado)
+                   VALUES (?,?,?,?,?,?,?,0)""",
+                (
+                    None if es_general else empleado["id"], # type: ignore
+                    tipo_documento.strip(),
+                    datetime.date.today().isoformat(),
+                    resumen,
+                    cuerpo_limpio,
+                    ruta_rel,
+                    url_ver,
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return JSONResponse({"ok": True, "archivo": nombre_pdf, "url": url_ver})
 
 @router.get("/pdf")
 def ver_pdf_reporte_rh(vista: str = "horas", anio: int | None = None, semana: int | None = None):
@@ -163,68 +262,6 @@ def eliminar_movimiento_horas(mov_id: int):
     finally:
         conn.close()
     return JSONResponse({"ok": True})
-
-@router.post("/generar-documento")
-def generar_documento_rh(
-    tipo_documento: str = Form(...),
-    empleado_id: str = Form(""),
-    alcance_comunicado: str = Form("TODO EL PERSONAL COLABORADOR"),
-    cuerpo: str = Form(...),
-):
-    cuerpo_limpio = cuerpo.strip()
-    if not cuerpo_limpio:
-        raise HTTPException(400, "El contenido del documento no puede estar vacío.")
-
-    conn = get_conn()
-    try:
-        activos = [
-            dict(r) for r in conn.execute(
-                "SELECT * FROM rh_empleados WHERE UPPER(estatus) != 'BAJA' ORDER BY nombre_completo"
-            ).fetchall()
-        ]
-        es_general = (tipo_documento in TIPOS_GENERALES) or not empleado_id.strip()
-        empleado = None
-        if not es_general:
-            row = conn.execute("SELECT * FROM rh_empleados WHERE id=?", (int(empleado_id),)).fetchone()
-            if not row:
-                raise HTTPException(404, "Colaborador no encontrado.")
-            empleado = dict(row)
-
-        carpeta = _carpeta_destino_rh(empleado, tipo_documento)
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        nombre_pdf = f"BORRADOR_{_limpiar_nombre_rh(tipo_documento)}_{timestamp}.pdf"
-        ruta_abs = carpeta / nombre_pdf
-
-        generar_pdf_borrador_rh(
-            ruta_destino=ruta_abs,
-            empleado=empleado,
-            tipo_documento=tipo_documento.strip(),
-            cuerpo_texto=cuerpo_limpio,
-            empleados_activos=activos,
-            alcance_comunicado=alcance_comunicado,
-        )
-
-        ruta_rel = ruta_abs.relative_to(UPLOADS_DIR).as_posix()
-        url_ver = f"/uploads/ver/{ruta_rel}"
-
-        conn.execute(
-            """INSERT INTO rh_documentos
-               (empleado_id, tipo_documento, fecha_emision, motivo_resumen, ruta_local, url_archivo, firmado)
-               VALUES (?,?,?,?,?,?,0)""",
-            (
-                None if es_general else empleado["id"], # type: ignore
-                tipo_documento.strip(),
-                datetime.date.today().isoformat(),
-                cuerpo_limpio[:140] + ("..." if len(cuerpo_limpio) > 140 else ""),
-                ruta_rel,
-                url_ver,
-            ),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-    return JSONResponse({"ok": True, "archivo": nombre_pdf, "url": url_ver})
 
 @router.post("/subir-firmado")
 async def subir_firmado_rh(
