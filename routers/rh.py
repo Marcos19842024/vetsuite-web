@@ -275,6 +275,26 @@ async def subir_firmado_rh(
 
     return JSONResponse({"ok": True, "url": url_final})
 
+@router.delete("/documentos/{doc_id}")
+def eliminar_documento_rh(doc_id: int):
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT ruta_local FROM rh_documentos WHERE id=?", (doc_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Documento no encontrado")
+
+        ruta_rel = (row["ruta_local"] or "").strip()
+        if ruta_rel:
+            archivo = (UPLOADS_DIR / ruta_rel).resolve()
+            if str(archivo).startswith(str(RH_DIR.resolve())) and archivo.exists() and archivo.is_file():
+                archivo.unlink(missing_ok=True)
+
+        conn.execute("DELETE FROM rh_documentos WHERE id=?", (doc_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    return JSONResponse({"ok": True})
+
 @router.post("/roles/guardar")
 def guardar_turno_rh(
     empleado_id: int = Form(...),

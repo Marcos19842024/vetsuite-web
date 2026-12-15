@@ -547,6 +547,8 @@ function renderizarDocsRh() {
             ? `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 ms-1" onclick="abrirModalSubirFirmadoRh('${d.id}')"><i class="ti ti-upload me-1"></i>Subir Firmado</button>`
             : "";
 
+        const btnDel = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-1" onclick="eliminarDocumentoRh(${d.id})" title="Eliminar documento"><i class="ti ti-trash"></i></button>`;
+
         return `<tr data-doc-id="${d.id}" style="cursor:pointer;">
             <td class="text-nowrap small">${d.fecha_emision || "—"}</td>
             <td>
@@ -556,8 +558,9 @@ function renderizarDocsRh() {
             <td class="fw-semibold">${VetUI.escapeHtml(d.empleado_nombre)}</td>
             <td class="small text-muted">${VetUI.escapeHtml(d.area || d.puesto || "—")}</td>
             <td class="small">${VetUI.escapeHtml(d.motivo_resumen || "—")}</td>
-            <td class="text-end text-nowrap">${btnVer}${btnSubir}</td>
+            <td class="text-end text-nowrap">${btnVer}${btnSubir}${btnDel}</td>
         </tr>`;
+
     }).join("") || '<tr><td colspan="6" class="text-center text-muted py-4">Sin documentos registrados.</td></tr>';
 }
 
@@ -568,6 +571,18 @@ function abrirModalSubirFirmadoRh(docId) {
         ? `${d.tipo_documento} — ${d.empleado_nombre} (${d.fecha_emision})`
         : "";
     VetUI.abrirModal("modal-subir-firmado-rh");
+}
+
+async function eliminarDocumentoRh(docId) {
+    if (!confirm("¿Seguro que deseas eliminar este documento y su archivo PDF?")) return;
+    try {
+        const res = await VetUI.api(`/rh/documentos/${docId}`, { method: "DELETE" });
+        if (!res) return;
+        VetUI.toast("Documento eliminado", "ok");
+        await cargarDatosRh();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
 }
 
 document.getElementById("tbody-rh-docs").addEventListener("dblclick", (e) => {
