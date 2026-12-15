@@ -5,12 +5,11 @@ from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 import io
-
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
-from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import HRFlowable, Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 PLANTILLAS_TEXTO = {
     "Llamada de Atención": (
@@ -66,7 +65,7 @@ PLANTILLAS_TEXTO = {
         "servicio. Cualquier duda respecto a la aplicación del presente comunicado deberá canalizarse directamente con el "
         "Departamento de Recursos Humanos."
     ),
-        "Circular": (
+    "Circular": (
         "CIRCULAR INTERNA DE RECURSOS HUMANOS Y ADMINISTRACIÓN.\n\n"
         "A todo el personal colaborador de la clínica:\n\n"
         "Por medio de la presente circular se comunica la siguiente instrucción operativa que deberá observarse "
@@ -126,12 +125,34 @@ def generar_pdf_borrador_rh(
 
     fecha_actual = datetime.now().strftime("%d/%m/%Y")
 
-    elementos = [
-        Paragraph("CLÍNICA VETERINARIA BAALAK · ANIMALIA PRADO", st_emp),
-        Paragraph("Departamento de Recursos Humanos · San Francisco de Campeche, Campeche", st_sub),
-        HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#2563eb"), spaceAfter=8),
-        Paragraph(escape(tipo_documento.upper()), st_tit),
-    ]
+    logo_path = Path(__file__).resolve().parents[2] / "static" / "Logo.jpg"
+    texto_header = Paragraph(
+        "<b>CLÍNICA VETERINARIA BAALAK · PRADO</b><br/>"
+        "<font size=8.5 color='#64748b'>Departamento de Recursos Humanos · San Francisco de Campeche, Campeche</font>",
+        st_emp,
+    )
+
+    if logo_path.exists():
+        img_logo = Image(str(logo_path), width=2.1 * cm, height=2.1 * cm, kind="proportional")
+        t_head = Table([[img_logo, texto_header]], colWidths=[2.4 * cm, 15.5 * cm])
+        t_head.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        elementos = [
+            t_head,
+            HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#2563eb"), spaceAfter=8),
+            Paragraph(escape(tipo_documento.upper()), st_tit),
+        ]
+    else:
+        elementos = [
+            Paragraph("CLÍNICA VETERINARIA BAALAK · PRADO", st_emp),
+            Paragraph("Departamento de Recursos Humanos · San Francisco de Campeche, Campeche", st_sub),
+            HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#2563eb"), spaceAfter=8),
+            Paragraph(escape(tipo_documento.upper()), st_tit),
+        ]
 
     if es_comunicado:
         elementos.append(Paragraph(f"<para align='right'><b>San Francisco de Campeche, Campeche a {fecha_actual}</b></para>", st_sub))
@@ -247,6 +268,17 @@ def generar_pdf_borrador_rh(
     doc.build(elementos)
     return ruta_destino
 
+def _fmt_hm(horas_dec: float) -> str:
+    signo = "-" if horas_dec < -0.0001 else ""
+    total_min = round(abs(float(horas_dec or 0)) * 60)
+    if total_min == 0:
+        return "0m"
+    h, m = divmod(total_min, 60)
+    if h > 0 and m > 0:
+        return f"{signo}{h}h {m}m"
+    if h > 0:
+        return f"{signo}{h}h"
+    return f"{signo}{m}m"
 
 def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
     buf = io.BytesIO()
@@ -261,7 +293,7 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
     )
     styles = getSampleStyleSheet()
     elementos = [
-        Paragraph("<b>CLÍNICA VETERINARIA BAALAK · ANIMALIA PRADO</b>", styles["Heading3"]),
+        Paragraph("<b>CLÍNICA VETERINARIA BAALAK · PRADO</b>", styles["Heading3"]),
     ]
 
     if es_roles:
@@ -282,9 +314,9 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
                 r["numero_empleado"] or "—",
                 r["nombre"],
                 r["area"] or r["puesto"] or "—",
-                f"{r['acumuladas']:.1f} h",
-                f"{r['canjeadas']:.1f} h",
-                f"{r['saldo']:.1f} h",
+                _fmt_hm(r["acumuladas"]),
+                _fmt_hm(r["canjeadas"]),
+                _fmt_hm(r["saldo"]),
             ])
         t = Table(rows, colWidths=[2.0 * cm, 6.2 * cm, 4.5 * cm, 2.2 * cm, 2.2 * cm, 2.2 * cm], repeatRows=1)
 
@@ -293,7 +325,7 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("ALIGN", (2 if not es_roles else 2, 0), (-1, -1), "CENTER" if es_roles else "RIGHT"),
+        ("ALIGN", (2, 0), (-1, -1), "CENTER" if es_roles else "RIGHT"),
         ("ALIGN", (0, 0), (1, -1), "LEFT"),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),

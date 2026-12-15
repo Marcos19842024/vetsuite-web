@@ -23,253 +23,302 @@ def init_db() -> None:
     conn = get_conn()
     try:
         conn.executescript("""
-        CREATE TABLE IF NOT EXISTS ingresos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            fecha TEXT NOT NULL,
-            folio TEXT,
-            folio_fiscal TEXT,
-            cliente TEXT,
-            rfc TEXT,
-            total REAL NOT NULL DEFAULT 0,
-            sucursal TEXT,
-            notas TEXT,
-            datos_json TEXT
-        );
+            CREATE TABLE IF NOT EXISTS ingresos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT NOT NULL,
+                folio TEXT,
+                folio_fiscal TEXT,
+                cliente TEXT,
+                rfc TEXT,
+                total REAL NOT NULL DEFAULT 0,
+                sucursal TEXT,
+                notas TEXT,
+                datos_json TEXT
+            );
 
-        CREATE TABLE IF NOT EXISTS egresos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            fecha TEXT NOT NULL,
-            folio TEXT,
-            uuid TEXT,
-            proveedor TEXT,
-            rfc TEXT,
-            total REAL NOT NULL DEFAULT 0,
-            sucursal TEXT,
-            metodo_pago TEXT,
-            forma_pago TEXT,
-            notas TEXT,
-            serie TEXT
-        );
+            CREATE TABLE IF NOT EXISTS egresos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT NOT NULL,
+                folio TEXT,
+                uuid TEXT,
+                proveedor TEXT,
+                rfc TEXT,
+                total REAL NOT NULL DEFAULT 0,
+                sucursal TEXT,
+                metodo_pago TEXT,
+                forma_pago TEXT,
+                notas TEXT,
+                serie TEXT
+            );
 
-        CREATE TABLE IF NOT EXISTS recordatorios (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            fecha TEXT NOT NULL,
-            hora TEXT,
-            cliente TEXT,
-            mascota TEXT,
-            telefono TEXT,
-            tipo TEXT,
-            mensaje TEXT,
-            enviado INTEGER NOT NULL DEFAULT 0
-        );
+            CREATE TABLE IF NOT EXISTS recordatorios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT NOT NULL,
+                hora TEXT,
+                cliente TEXT,
+                mascota TEXT,
+                telefono TEXT,
+                tipo TEXT,
+                mensaje TEXT,
+                enviado INTEGER NOT NULL DEFAULT 0
+            );
 
-        CREATE TABLE IF NOT EXISTS plantillas_libres (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            nombre TEXT NOT NULL,
-            cuerpo TEXT NOT NULL,
-            activa INTEGER NOT NULL DEFAULT 1,
-            creada_en TEXT DEFAULT CURRENT_TIMESTAMP,
-            actualizada_en TEXT DEFAULT CURRENT_TIMESTAMP
-        );
+            CREATE TABLE IF NOT EXISTS plantillas_libres (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL,
+                cuerpo TEXT NOT NULL,
+                activa INTEGER NOT NULL DEFAULT 1,
+                creada_en TEXT DEFAULT CURRENT_TIMESTAMP,
+                actualizada_en TEXT DEFAULT CURRENT_TIMESTAMP
+            );
 
-        CREATE TABLE IF NOT EXISTS cortes_diarios (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            fecha TEXT NOT NULL,
-            sucursal TEXT NOT NULL,
-            efectivo_depositado TEXT DEFAULT '',
-            efectivo_cobrado    TEXT DEFAULT '',
-            tarjeta_debito      TEXT DEFAULT '',
-            tarjeta_credito     TEXT DEFAULT '',
-            transferencia       TEXT DEFAULT '',
-            nomina_efectivo     TEXT DEFAULT '',
-            gasolina            TEXT DEFAULT '',
-            hemograma           TEXT DEFAULT '',
-            patologia           TEXT DEFAULT '',
-            varios              TEXT DEFAULT '',
-            servicios           TEXT DEFAULT '',
-            capacitacion        TEXT DEFAULT '',
-            por_cobrar_json     TEXT DEFAULT '{}',
-            obs_celdas_json     TEXT DEFAULT '{}',
-            observaciones       TEXT DEFAULT '',
-            creado_en           TEXT DEFAULT CURRENT_TIMESTAMP,
-            actualizado_en      TEXT DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(fecha, sucursal)
-        );
+            CREATE TABLE IF NOT EXISTS cortes_diarios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT NOT NULL,
+                sucursal TEXT NOT NULL,
+                efectivo_depositado TEXT DEFAULT '',
+                efectivo_cobrado    TEXT DEFAULT '',
+                tarjeta_debito      TEXT DEFAULT '',
+                tarjeta_credito     TEXT DEFAULT '',
+                transferencia       TEXT DEFAULT '',
+                nomina_efectivo     TEXT DEFAULT '',
+                gasolina            TEXT DEFAULT '',
+                hemograma           TEXT DEFAULT '',
+                patologia           TEXT DEFAULT '',
+                varios              TEXT DEFAULT '',
+                servicios           TEXT DEFAULT '',
+                capacitacion        TEXT DEFAULT '',
+                por_cobrar_json     TEXT DEFAULT '{}',
+                obs_celdas_json     TEXT DEFAULT '{}',
+                observaciones       TEXT DEFAULT '',
+                creado_en           TEXT DEFAULT CURRENT_TIMESTAMP,
+                actualizado_en      TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(fecha, sucursal)
+            );
 
-        CREATE TABLE IF NOT EXISTS cortes_semanas (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            anio INTEGER NOT NULL,
-            semana INTEGER NOT NULL,
-            desde TEXT NOT NULL,
-            hasta TEXT NOT NULL,
-            estado TEXT NOT NULL DEFAULT 'abierta',
-            excel_path TEXT,
-            cerrado_en TEXT,
-            UNIQUE(anio, semana)
-        );
-        CREATE TABLE IF NOT EXISTS servicios_semanas (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            anio INTEGER NOT NULL,
-            semana INTEGER NOT NULL,
-            desde TEXT NOT NULL,
-            hasta TEXT NOT NULL,
-            estado TEXT NOT NULL DEFAULT 'abierta',
-            cerrado_en TEXT,
-            total_pendiente REAL NOT NULL DEFAULT 0,
-            total_pagado REAL NOT NULL DEFAULT 0,
-            n_registros INTEGER NOT NULL DEFAULT 0,
-            UNIQUE(anio, semana)
-        );
-        CREATE INDEX IF NOT EXISTS idx_serv_sem_estado ON servicios_semanas(estado);
+            CREATE TABLE IF NOT EXISTS cortes_semanas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                anio INTEGER NOT NULL,
+                semana INTEGER NOT NULL,
+                desde TEXT NOT NULL,
+                hasta TEXT NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'abierta',
+                excel_path TEXT,
+                cerrado_en TEXT,
+                UNIQUE(anio, semana)
+            );
+        
+            CREATE TABLE IF NOT EXISTS servicios_semanas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                anio INTEGER NOT NULL,
+                semana INTEGER NOT NULL,
+                desde TEXT NOT NULL,
+                hasta TEXT NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'abierta',
+                cerrado_en TEXT,
+                total_pendiente REAL NOT NULL DEFAULT 0,
+                total_pagado REAL NOT NULL DEFAULT 0,
+                n_registros INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(anio, semana)
+            );
+        
+            CREATE INDEX IF NOT EXISTS idx_serv_sem_estado ON servicios_semanas(estado);
 
-        CREATE TABLE IF NOT EXISTS servicios_externos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            concepto TEXT NOT NULL DEFAULT '',
-            fecha TEXT NOT NULL,
-            cliente TEXT NOT NULL,
-            mascota TEXT DEFAULT '',
-            recuperacion TEXT DEFAULT '',
-            fecha_entrega TEXT DEFAULT '',
-            total REAL NOT NULL DEFAULT 0,
-            fecha_pago TEXT DEFAULT '',
-            tipo_pago TEXT DEFAULT '',
-            notas TEXT DEFAULT '',
-            creado_en TEXT DEFAULT CURRENT_TIMESTAMP,
-            actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE INDEX IF NOT EXISTS idx_serv_ext_fecha ON servicios_externos(fecha);
-        CREATE INDEX IF NOT EXISTS idx_serv_ext_pago ON servicios_externos(fecha_pago);
-        CREATE INDEX IF NOT EXISTS idx_serv_ext_concepto ON servicios_externos(concepto);
+            CREATE TABLE IF NOT EXISTS servicios_externos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                concepto TEXT NOT NULL DEFAULT '',
+                fecha TEXT NOT NULL,
+                cliente TEXT NOT NULL,
+                mascota TEXT DEFAULT '',
+                recuperacion TEXT DEFAULT '',
+                fecha_entrega TEXT DEFAULT '',
+                total REAL NOT NULL DEFAULT 0,
+                fecha_pago TEXT DEFAULT '',
+                tipo_pago TEXT DEFAULT '',
+                notas TEXT DEFAULT '',
+                creado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+                actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+        
+            CREATE INDEX IF NOT EXISTS idx_serv_ext_fecha ON servicios_externos(fecha);
+            CREATE INDEX IF NOT EXISTS idx_serv_ext_pago ON servicios_externos(fecha_pago);
+            CREATE INDEX IF NOT EXISTS idx_serv_ext_concepto ON servicios_externos(concepto);
 
-        CREATE TABLE IF NOT EXISTS convenios (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            folio TEXT UNIQUE,
-            fecha TEXT NOT NULL,
-            propietario TEXT NOT NULL,
-            telefono TEXT DEFAULT '',
-            direccion TEXT DEFAULT '',
-            mascota TEXT DEFAULT '',
-            nhc TEXT DEFAULT '',
-            monto_total REAL NOT NULL DEFAULT 0,
-            monto_letra TEXT DEFAULT '',
-            fecha_vencimiento TEXT DEFAULT '',
-            lugar_pago TEXT DEFAULT 'recepcion',
-            cuenta_bancaria TEXT DEFAULT '',
-            ingreso_id INTEGER,
-            albaran TEXT DEFAULT '',
-            factura_numero TEXT DEFAULT '',
-            factura_uuid TEXT DEFAULT '',
-            pagado_con_tarjeta INTEGER DEFAULT 0,
-            estado TEXT NOT NULL DEFAULT 'borrador',
-            notas TEXT DEFAULT '',
-            otorga TEXT DEFAULT '',
-            autoriza TEXT DEFAULT '',
-            id_cliente TEXT DEFAULT '',
-            creado_en TEXT DEFAULT CURRENT_TIMESTAMP,
-            actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP
-        );
+            CREATE TABLE IF NOT EXISTS convenios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                folio TEXT UNIQUE,
+                fecha TEXT NOT NULL,
+                propietario TEXT NOT NULL,
+                telefono TEXT DEFAULT '',
+                direccion TEXT DEFAULT '',
+                mascota TEXT DEFAULT '',
+                nhc TEXT DEFAULT '',
+                monto_total REAL NOT NULL DEFAULT 0,
+                monto_letra TEXT DEFAULT '',
+                fecha_vencimiento TEXT DEFAULT '',
+                lugar_pago TEXT DEFAULT 'recepcion',
+                cuenta_bancaria TEXT DEFAULT '',
+                ingreso_id INTEGER,
+                albaran TEXT DEFAULT '',
+                factura_numero TEXT DEFAULT '',
+                factura_uuid TEXT DEFAULT '',
+                pagado_con_tarjeta INTEGER DEFAULT 0,
+                estado TEXT NOT NULL DEFAULT 'borrador',
+                notas TEXT DEFAULT '',
+                otorga TEXT DEFAULT '',
+                autoriza TEXT DEFAULT '',
+                id_cliente TEXT DEFAULT '',
+                creado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+                actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP
+            );
 
-        CREATE TABLE IF NOT EXISTS convenios_pagos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            convenio_id INTEGER NOT NULL,
-            numero INTEGER NOT NULL,
-            fecha TEXT NOT NULL,
-            importe REAL NOT NULL DEFAULT 0,
-            efectuado INTEGER NOT NULL DEFAULT 0,
-            fecha_pago TEXT DEFAULT '',
-            albaran TEXT DEFAULT '',
-            factura_numero TEXT DEFAULT '',
-            factura_uuid TEXT DEFAULT '',
-            tipo_pago TEXT DEFAULT '',
-            pagado_con_tarjeta INTEGER DEFAULT 0,
-            FOREIGN KEY (convenio_id) REFERENCES convenios(id) ON DELETE CASCADE
-        );
+            CREATE TABLE IF NOT EXISTS convenios_pagos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                convenio_id INTEGER NOT NULL,
+                numero INTEGER NOT NULL,
+                fecha TEXT NOT NULL,
+                importe REAL NOT NULL DEFAULT 0,
+                efectuado INTEGER NOT NULL DEFAULT 0,
+                fecha_pago TEXT DEFAULT '',
+                albaran TEXT DEFAULT '',
+                factura_numero TEXT DEFAULT '',
+                factura_uuid TEXT DEFAULT '',
+                tipo_pago TEXT DEFAULT '',
+                pagado_con_tarjeta INTEGER DEFAULT 0,
+                FOREIGN KEY (convenio_id) REFERENCES convenios(id) ON DELETE CASCADE
+            );
 
-        CREATE TABLE IF NOT EXISTS cpc_clientes (
-            id                INTEGER PRIMARY KEY AUTOINCREMENT,
-            idcliente_qvet    TEXT NOT NULL UNIQUE,
-            nombre            TEXT NOT NULL,
-            telefono          TEXT DEFAULT '',
-            telefono_origen   TEXT DEFAULT '',
-            email             TEXT DEFAULT '',
-            email_origen      TEXT DEFAULT '',
-            rfc               TEXT DEFAULT '',
-            sucursal          TEXT DEFAULT '',
-            es_institucional  INTEGER NOT NULL DEFAULT 0,
-            es_convenio       INTEGER NOT NULL DEFAULT 0,
-            convenio_folio    TEXT DEFAULT '',
-            monto_total       REAL NOT NULL DEFAULT 0,
-            monto_cobrado     REAL NOT NULL DEFAULT 0,
-            saldo             REAL NOT NULL DEFAULT 0,
-            n_albaranes       INTEGER NOT NULL DEFAULT 0,
-            fecha_mas_antigua TEXT DEFAULT '',
-            dias_antiguedad   INTEGER NOT NULL DEFAULT 0,
-            semaforo          TEXT NOT NULL DEFAULT 'verde',
-            estado            TEXT NOT NULL DEFAULT 'pendiente',
-            prioridad         TEXT NOT NULL DEFAULT 'normal',
-            ultimo_contacto   TEXT DEFAULT '',
-            proximo_contacto  TEXT DEFAULT '',
-            notas_internas    TEXT DEFAULT '',
-            importado_en      TEXT DEFAULT CURRENT_TIMESTAMP,
-            actualizado_en    TEXT DEFAULT CURRENT_TIMESTAMP
-        );
+            CREATE TABLE IF NOT EXISTS cpc_clientes (
+                id                INTEGER PRIMARY KEY AUTOINCREMENT,
+                idcliente_qvet    TEXT NOT NULL UNIQUE,
+                nombre            TEXT NOT NULL,
+                telefono          TEXT DEFAULT '',
+                telefono_origen   TEXT DEFAULT '',
+                email             TEXT DEFAULT '',
+                email_origen      TEXT DEFAULT '',
+                rfc               TEXT DEFAULT '',
+                sucursal          TEXT DEFAULT '',
+                es_institucional  INTEGER NOT NULL DEFAULT 0,
+                es_convenio       INTEGER NOT NULL DEFAULT 0,
+                convenio_folio    TEXT DEFAULT '',
+                monto_total       REAL NOT NULL DEFAULT 0,
+                monto_cobrado     REAL NOT NULL DEFAULT 0,
+                saldo             REAL NOT NULL DEFAULT 0,
+                n_albaranes       INTEGER NOT NULL DEFAULT 0,
+                fecha_mas_antigua TEXT DEFAULT '',
+                dias_antiguedad   INTEGER NOT NULL DEFAULT 0,
+                semaforo          TEXT NOT NULL DEFAULT 'verde',
+                estado            TEXT NOT NULL DEFAULT 'pendiente',
+                prioridad         TEXT NOT NULL DEFAULT 'normal',
+                ultimo_contacto   TEXT DEFAULT '',
+                proximo_contacto  TEXT DEFAULT '',
+                notas_internas    TEXT DEFAULT '',
+                importado_en      TEXT DEFAULT CURRENT_TIMESTAMP,
+                actualizado_en    TEXT DEFAULT CURRENT_TIMESTAMP
+            );
 
-        CREATE TABLE IF NOT EXISTS cpc_albaranes (
-            id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-            cpc_cliente_id        INTEGER NOT NULL,
-            codigo_albaran        TEXT NOT NULL UNIQUE,
-            num_albaran           TEXT DEFAULT '',
-            idmascota_qvet        TEXT DEFAULT '',
-            paciente              TEXT DEFAULT '',
-            nhc                   TEXT DEFAULT '',
-            fecha_albaran         TEXT NOT NULL,
-            fecha_factura         TEXT DEFAULT '',
-            numero_factura        TEXT DEFAULT '',
-            observaciones_factura TEXT DEFAULT '',
-            total_importe         REAL NOT NULL DEFAULT 0,
-            cobrado_linea         REAL NOT NULL DEFAULT 0,
-            a_cuenta              REAL NOT NULL DEFAULT 0,
-            vales                 INTEGER NOT NULL DEFAULT 0,
-            deuda                 REAL NOT NULL DEFAULT 0,
-            importado_en          TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (cpc_cliente_id) REFERENCES cpc_clientes(id) ON DELETE CASCADE
-        );
+            CREATE TABLE IF NOT EXISTS cpc_albaranes (
+                id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+                cpc_cliente_id        INTEGER NOT NULL,
+                codigo_albaran        TEXT NOT NULL UNIQUE,
+                num_albaran           TEXT DEFAULT '',
+                idmascota_qvet        TEXT DEFAULT '',
+                paciente              TEXT DEFAULT '',
+                nhc                   TEXT DEFAULT '',
+                fecha_albaran         TEXT NOT NULL,
+                fecha_factura         TEXT DEFAULT '',
+                numero_factura        TEXT DEFAULT '',
+                observaciones_factura TEXT DEFAULT '',
+                total_importe         REAL NOT NULL DEFAULT 0,
+                cobrado_linea         REAL NOT NULL DEFAULT 0,
+                a_cuenta              REAL NOT NULL DEFAULT 0,
+                vales                 INTEGER NOT NULL DEFAULT 0,
+                deuda                 REAL NOT NULL DEFAULT 0,
+                importado_en          TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (cpc_cliente_id) REFERENCES cpc_clientes(id) ON DELETE CASCADE
+            );
 
-        CREATE TABLE IF NOT EXISTS cpc_bitacora (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            cpc_cliente_id  INTEGER NOT NULL,
-            fecha           TEXT NOT NULL,
-            hora            TEXT DEFAULT '',
-            tipo_contacto   TEXT NOT NULL DEFAULT 'llamada',
-            resultado       TEXT NOT NULL DEFAULT '',
-            promesa_fecha   TEXT DEFAULT '',
-            promesa_monto   REAL DEFAULT 0,
-            observaciones   TEXT DEFAULT '',
-            adjunto         TEXT DEFAULT '',
-            usuario         TEXT DEFAULT '',
-            creado_en       TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (cpc_cliente_id) REFERENCES cpc_clientes(id) ON DELETE CASCADE
-        );
+            CREATE TABLE IF NOT EXISTS cpc_bitacora (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                cpc_cliente_id  INTEGER NOT NULL,
+                fecha           TEXT NOT NULL,
+                hora            TEXT DEFAULT '',
+                tipo_contacto   TEXT NOT NULL DEFAULT 'llamada',
+                resultado       TEXT NOT NULL DEFAULT '',
+                promesa_fecha   TEXT DEFAULT '',
+                promesa_monto   REAL DEFAULT 0,
+                observaciones   TEXT DEFAULT '',
+                adjunto         TEXT DEFAULT '',
+                usuario         TEXT DEFAULT '',
+                creado_en       TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (cpc_cliente_id) REFERENCES cpc_clientes(id) ON DELETE CASCADE
+            );
 
-        CREATE TABLE IF NOT EXISTS cpc_importaciones (
-            id                     INTEGER PRIMARY KEY AUTOINCREMENT,
-            archivo                TEXT NOT NULL,
-            fecha                  TEXT NOT NULL,
-            filas_leidas           INTEGER NOT NULL DEFAULT 0,
-            clientes_nuevos        INTEGER NOT NULL DEFAULT 0,
-            clientes_actualizados  INTEGER NOT NULL DEFAULT 0,
-            albaranes_nuevos       INTEGER NOT NULL DEFAULT 0,
-            albaranes_actualizados INTEGER NOT NULL DEFAULT 0,
-            clientes_desaparecidos INTEGER NOT NULL DEFAULT 0,
-            omitidos               INTEGER NOT NULL DEFAULT 0,
-            notas                  TEXT DEFAULT ''
-        );
+            CREATE TABLE IF NOT EXISTS cpc_importaciones (
+                id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+                archivo                TEXT NOT NULL,
+                fecha                  TEXT NOT NULL,
+                filas_leidas           INTEGER NOT NULL DEFAULT 0,
+                clientes_nuevos        INTEGER NOT NULL DEFAULT 0,
+                clientes_actualizados  INTEGER NOT NULL DEFAULT 0,
+                albaranes_nuevos       INTEGER NOT NULL DEFAULT 0,
+                albaranes_actualizados INTEGER NOT NULL DEFAULT 0,
+                clientes_desaparecidos INTEGER NOT NULL DEFAULT 0,
+                omitidos               INTEGER NOT NULL DEFAULT 0,
+                notas                  TEXT DEFAULT ''
+            );
 
-        CREATE INDEX IF NOT EXISTS idx_cpc_clientes_idqvet ON cpc_clientes(idcliente_qvet);
-        CREATE INDEX IF NOT EXISTS idx_cpc_clientes_estado ON cpc_clientes(estado);
-        CREATE INDEX IF NOT EXISTS idx_cpc_clientes_semaforo ON cpc_clientes(semaforo);
-        CREATE INDEX IF NOT EXISTS idx_cpc_albaranes_cliente ON cpc_albaranes(cpc_cliente_id);
-        CREATE INDEX IF NOT EXISTS idx_cpc_bitacora_cliente ON cpc_bitacora(cpc_cliente_id);
+            CREATE INDEX IF NOT EXISTS idx_cpc_clientes_idqvet ON cpc_clientes(idcliente_qvet);
+            CREATE INDEX IF NOT EXISTS idx_cpc_clientes_estado ON cpc_clientes(estado);
+            CREATE INDEX IF NOT EXISTS idx_cpc_clientes_semaforo ON cpc_clientes(semaforo);
+            CREATE INDEX IF NOT EXISTS idx_cpc_albaranes_cliente ON cpc_albaranes(cpc_cliente_id);
+            CREATE INDEX IF NOT EXISTS idx_cpc_bitacora_cliente ON cpc_bitacora(cpc_cliente_id);
+
+            CREATE TABLE IF NOT EXISTS rh_empleados (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                numero_empleado TEXT NOT NULL DEFAULT '',
+                nombre_completo TEXT NOT NULL,
+                puesto TEXT NOT NULL DEFAULT '',
+                area TEXT NOT NULL DEFAULT '',
+                fecha_ingreso TEXT NOT NULL DEFAULT '',
+                estatus TEXT NOT NULL DEFAULT 'ACTIVO',
+                creado_en TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS rh_banco_horas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                empleado_id INTEGER NOT NULL,
+                fecha TEXT NOT NULL,
+                tipo TEXT NOT NULL,
+                horas REAL NOT NULL DEFAULT 0,
+                motivo TEXT NOT NULL DEFAULT '',
+                creado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (empleado_id) REFERENCES rh_empleados(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS rh_documentos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                empleado_id INTEGER,
+                tipo_documento TEXT NOT NULL,
+                fecha_emision TEXT NOT NULL,
+                motivo_resumen TEXT NOT NULL DEFAULT '',
+                ruta_local TEXT NOT NULL DEFAULT '',
+                url_archivo TEXT NOT NULL DEFAULT '',
+                firmado INTEGER NOT NULL DEFAULT 0,
+                creado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (empleado_id) REFERENCES rh_empleados(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS rh_roles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                empleado_id INTEGER NOT NULL,
+                fecha TEXT NOT NULL,
+                turno TEXT NOT NULL DEFAULT '',
+                es_festivo INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(empleado_id, fecha),
+                FOREIGN KEY (empleado_id) REFERENCES rh_empleados(id) ON DELETE CASCADE
+            );
+
         """)
 
         migraciones = [
@@ -300,6 +349,7 @@ def init_db() -> None:
             ("servicios_externos", "factura", "TEXT DEFAULT ''"),
             ("servicios_externos", "medico_responsable", "TEXT DEFAULT ''"),
         ]
+
         for tabla, col, defn in migraciones:
             agregar_columna_si_falta(conn, tabla, col, defn)
 
