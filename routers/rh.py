@@ -64,12 +64,25 @@ def datos_rh(anio: int | None = None, semana: int | None = None):
     conn = get_conn()
     try:
         _asegurar_col_cuerpo(conn)
-        cuerpos = {
-            r["id"]: (r["cuerpo_texto"] or "")
-            for r in conn.execute("SELECT id, cuerpo_texto FROM rh_documentos").fetchall()
+        filas_db = {
+            r["id"]: dict(r)
+            for r in conn.execute("SELECT id, cuerpo_texto, ruta_local, url_archivo FROM rh_documentos").fetchall()
         }
         for d in data.get("documentos", []):
-            d["cuerpo_texto"] = cuerpos.get(d["id"], "")
+            reg = filas_db.get(d["id"], {})
+            d["cuerpo_texto"] = reg.get("cuerpo_texto") or ""
+
+            ruta_loc = (reg.get("ruta_local") or "").replace("\\", "/").strip().lstrip("/")
+            if ruta_loc.startswith("uploads/"):
+                ruta_loc = ruta_loc[8:]
+
+            if ruta_loc and (UPLOADS_DIR / ruta_loc).exists():
+                d["url_ver"] = f"/uploads/ver/{ruta_loc}"
+            else:
+                url_raw = (d.get("url_ver") or reg.get("url_archivo") or "").replace("\\", "/").strip()
+                if url_raw and not url_raw.startswith("/"):
+                    url_raw = f"/{url_raw}"
+                d["url_ver"] = url_raw
     finally:
         conn.close()
 

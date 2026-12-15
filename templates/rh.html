@@ -296,7 +296,7 @@
 
 {% call ui.modal("modal-generar-doc-rh", "Generar Formato Oficial (PDF)", "lg") %}
     <form id="form-info-rh" class="row g-2">
-        <input type="hidden" name="doc_id" id="doc-rh-edit-id" value="0">
+        <input type="hidden" name="doc_id" id="info-rh-edit-id" value="0">
         <div class="col-md-5">
             <label class="form-label small fw-bold">1. Tipo de Formato *</label>
             <select name="tipo_documento" id="info-rh-tipo" class="form-select form-select-sm" onchange="cargarPlantillaRh(this.value)">
@@ -325,7 +325,7 @@
                 <option value="TODO EL PERSONAL COLABORADOR — BAALAK PRADO">Todo el personal — Baalak Prado</option>
             </select>
         </div>
-        <div id="asistente-comision-rh" class="card bg-light border mb-3 d-none">
+        <div id="asistente-comision-rh" class="card bg-light border mb-3 col-12 mt-2 d-none">
             <div class="card-body py-2 px-3">
                 <div class="fw-semibold text-primary small mb-2">
                 <i class="ti ti-wand me-1"></i>Llenado automático de Comisión Temporal
@@ -425,27 +425,12 @@ function cambiarTabRh(tab, btn) {
     document.getElementById("btn-pdf-rh")?.classList.toggle("d-none", !(tab === "horas" || tab === "roles"));
 }
 
-function abrirModalGenerarDocRh() {
-    const tipo = document.getElementById("info-rh-tipo").value || "Llamada de Atención";
-    cargarPlantillaRh(tipo);
-    const filtroEmp = document.getElementById("filtro-emp-doc")?.value || "";
-    if (filtroEmp && filtroEmp !== "__general__") {
-        document.getElementById("info-rh-emp-id").value = filtroEmp;
-    }
-    VetUI.abrirModal("modal-generar-doc-rh");
-}
-
 function verPdfRh() {
     const vista = tabActualRh === "roles" ? "roles" : "horas";
     window.open(`/rh/pdf?vista=${vista}&anio=${rhState.anio}&semana=${rhState.semana}`, "_blank");
 }
 
-function cargarPlantillaRh(tipo) {
-    document.getElementById("info-rh-cuerpo").value = PLANTILLAS_RH[tipo] || "";
-    const esGeneral = TIPOS_GENERALES_RH.has(tipo);
-    document.getElementById("wrap-emp-doc-rh").classList.toggle("d-none", esGeneral);
-    document.getElementById("wrap-alcance-doc-rh").classList.toggle("d-none", !esGeneral);
-}
+
 
 function cambiarSemanaRh(delta) {
     let s = rhState.semana + delta;
@@ -592,9 +577,9 @@ function renderizarDocsRh() {
             : "";
 
         const btnEdit = !d.esta_firmado
-            ?`<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1" title="Editar texto y regenerar PDF" onclick='editarDocumentoRh(${JSON.stringify(d)})'><i class="ti ti-edit"></i></button>`
+            ? `<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1" title="Editar documento" onclick="editarDocumentoRh('${d.id}')"><i class="ti ti-edit me-1"></i>Editar</button>`
             : "";
-            
+
         const btnDel = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-1" onclick="eliminarDocumentoRh(${d.id})" title="Eliminar documento"><i class="ti ti-trash"></i></button>`;
 
         return `<tr data-doc-id="${d.id}" style="cursor:pointer;">
@@ -641,7 +626,7 @@ document.getElementById("tbody-rh-docs").addEventListener("dblclick", (e) => {
     document.getElementById("detalle-doc-rh-body").innerHTML = `
         <div class="mb-2"><strong>Tipo:</strong> ${VetUI.escapeHtml(d.tipo_documento)} · <strong>Fecha:</strong> ${d.fecha_emision || "—"}</div>
         <div class="mb-2"><strong>Colaborador:</strong> ${VetUI.escapeHtml(d.empleado_nombre)} (${VetUI.escapeHtml(d.area || d.puesto || "General")})</div>
-        <div class="border rounded p-2 bg-light mb-3" style="white-space: pre-wrap;">${VetUI.escapeHtml(d.motivo_resumen || "Sin descripción detallada.")}</div>
+        <div class="border rounded p-2 bg-light mb-3" style="white-space: pre-wrap;">${VetUI.escapeHtml(d.cuerpo_texto || d.motivo_resumen || "Sin descripción detallada.")}</div>
         ${d.url_ver ? `<div class="text-end"><a href="${d.url_ver}" target="_blank" class="btn btn-sm btn-outline-primary"><i class="ti ti-external-link me-1"></i>Ver PDF</a></div>` : ""}
     `;
     VetUI.abrirModal("modal-doc-rh");
@@ -883,58 +868,95 @@ document.getElementById("form-turno-rh")?.addEventListener("submit", async (e) =
     }
 });
 
+function abrirModalGenerarDocRh() {
+    document.getElementById("info-rh-edit-id").value = "0";
+    document.getElementById("com-ausente").value = "";
+    document.getElementById("com-area").value = "";
+    document.getElementById("com-inicio").value = "";
+    document.getElementById("com-fin").value = "";
+    document.getElementById("com-regreso").value = "";
+    document.getElementById("com-horario").value = "";
+
+    const tipo = document.getElementById("info-rh-tipo").value || "Llamada de Atención";
+    cargarPlantillaRh(tipo);
+    const filtroEmp = document.getElementById("filtro-emp-doc")?.value || "";
+    if (filtroEmp && filtroEmp !== "__general__") {
+        document.getElementById("info-rh-emp-id").value = filtroEmp;
+    }
+    VetUI.abrirModal("modal-generar-doc-rh");
+}
+
+function cargarPlantillaRh(tipo) {
+    const esGeneral = TIPOS_GENERALES_RH.has(tipo);
+    document.getElementById("wrap-emp-doc-rh").classList.toggle("d-none", esGeneral);
+    document.getElementById("wrap-alcance-doc-rh").classList.toggle("d-none", !esGeneral);
+
+    const panelCom = document.getElementById("asistente-comision-rh");
+    if (tipo === "Comisión Temporal") {
+        panelCom?.classList.remove("d-none");
+        const activosEmp = rhState.resumen_horas.filter((e) => (e.estatus || "ACTIVO").toUpperCase() !== "BAJA");
+        const selAusente = document.getElementById("com-ausente");
+        if (selAusente) {
+            selAusente.innerHTML = '<option value="">— Seleccionar colaborador —</option>' +
+                activosEmp.map((e) => `<option value="${VetUI.escapeHtml(e.nombre)}">${VetUI.escapeHtml(e.nombre)} (${VetUI.escapeHtml(e.area || e.puesto || "Sin área")})</option>`).join("");
+        }
+        actualizarTextoComision();
+    } else {
+        panelCom?.classList.add("d-none");
+        document.getElementById("info-rh-cuerpo").value = PLANTILLAS_RH[tipo] || "";
+    }
+}
+
 function fmtFechaMx(iso) {
-  if (!iso) return "[DD/MM/AAAA]";
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y}`;
+    if (!iso) return "[DD/MM/AAAA]";
+    const [y, m, d] = iso.split("-");
+    return `${d}/${m}/${y}`;
 }
 
 function actualizarTextoComision() {
-  const modal = document.getElementById("modal-generar-doc-rh");
-  const textarea = modal.querySelector("textarea[name='cuerpo']");
-  const base = ({{ plantillas_texto | tojson | safe }})["Comisión Temporal"] || "";
+    const base = PLANTILLAS_RH["Comisión Temporal"] || "";
+    const ausenteRaw = document.getElementById("com-ausente")?.value || "";
+    const ausente = ausenteRaw ? ausenteRaw.replace(/^\d+\s*-\s*/, "").trim() : "[NOMBRE DEL COLABORADOR AUSENTE]";
+    const area = document.getElementById("com-area")?.value.trim() || "[ÁREA A CUBRIR]";
+    const fIni = document.getElementById("com-inicio")?.value || "";
+    const fFin = document.getElementById("com-fin")?.value || "";
+    const fReg = document.getElementById("com-regreso")?.value || "";
+    const mod = document.getElementById("com-modalidad")?.value || "Cobertura total del área";
+    const hor = document.getElementById("com-horario")?.value.trim() || "[HORARIO ASIGNADO]";
 
-  const ausente = document.getElementById("com-ausente").value || "[NOMBRE DEL COLABORADOR AUSENTE]";
-  const area = document.getElementById("com-area").value.trim() || "[ÁREA A CUBRIR]";
-  const fIni = document.getElementById("com-inicio").value;
-  const fFin = document.getElementById("com-fin").value;
-  const fReg = document.getElementById("com-regreso").value;
-  const mod = document.getElementById("com-modalidad").value;
-  const hor = document.getElementById("com-horario").value.trim() || "[HORARIO ASIGNADO]";
+    let dias = "[N]";
+    if (fIni && fFin) {
+        const diff = Math.round((new Date(fFin + "T00:00:00") - new Date(fIni + "T00:00:00")) / 86400000) + 1;
+        dias = diff > 0 ? String(diff) : "1";
+    }
 
-  let dias = "[N]";
-  if (fIni && fFin) {
-    const diff = Math.round((new Date(fFin + "T00:00:00") - new Date(fIni + "T00:00:00")) / 86400000) + 1;
-    dias = diff > 0 ? String(diff) : "1";
-  }
-
-  textarea.value = base
-    .replace("{ausente}", ausente)
-    .replace("{area_cubrir}", area)
-    .replace("{fecha_inicio}", fmtFechaMx(fIni))
-    .replace("{fecha_fin}", fmtFechaMx(fFin))
-    .replace("{dias}", dias)
-    .replace("{modalidad}", mod)
-    .replace("{horario}", hor)
-    .replace("{fecha_regreso}", fmtFechaMx(fReg));
+    document.getElementById("info-rh-cuerpo").value = base
+        .replace("{ausente}", ausente)
+        .replace("{area_cubrir}", area)
+        .replace("{fecha_inicio}", fmtFechaMx(fIni))
+        .replace("{fecha_fin}", fmtFechaMx(fFin))
+        .replace("{dias}", dias)
+        .replace("{modalidad}", mod)
+        .replace("{horario}", hor)
+        .replace("{fecha_regreso}", fmtFechaMx(fReg));
 }
 
-function editarDocumentoRh(doc) {
-  const modalEl = document.getElementById("modal-generar-doc-rh");
-  document.getElementById("doc-rh-edit-id").value = doc.id;
+function editarDocumentoRh(docId) {
+    const d = rhState.documentos.find((x) => String(x.id) === String(docId));
+    if (!d) return;
 
-  const selTipo = modalEl.querySelector("select[name='tipo_documento']");
-  selTipo.value = doc.tipo_documento;
-  selTipo.dispatchEvent(new Event("change"));
+    document.getElementById("info-rh-edit-id").value = d.id;
+    document.getElementById("info-rh-tipo").value = d.tipo_documento;
 
-  const selEmp = modalEl.querySelector("select[name='empleado_id']");
-  if (selEmp) selEmp.value = doc.empleado_id || "";
+    const esGeneral = TIPOS_GENERALES_RH.has(d.tipo_documento);
+    document.getElementById("wrap-emp-doc-rh").classList.toggle("d-none", esGeneral);
+    document.getElementById("wrap-alcance-doc-rh").classList.toggle("d-none", !esGeneral);
+    document.getElementById("asistente-comision-rh")?.classList.add("d-none");
 
-  const textarea = modalEl.querySelector("textarea[name='cuerpo']");
-  textarea.value = doc.cuerpo_texto || doc.motivo_resumen || "";
+    document.getElementById("info-rh-emp-id").value = d.empleado_id || "";
+    document.getElementById("info-rh-cuerpo").value = d.cuerpo_texto || d.motivo_resumen || "";
 
-  document.getElementById("asistente-comision-rh").classList.add("d-none");
-  new bootstrap.Modal(modalEl).show();
+    VetUI.abrirModal("modal-generar-doc-rh");
 }
 
 document.addEventListener("DOMContentLoaded", () => {
