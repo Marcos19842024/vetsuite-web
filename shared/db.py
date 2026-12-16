@@ -319,6 +319,18 @@ def init_db() -> None:
                 FOREIGN KEY (empleado_id) REFERENCES rh_empleados(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS rh_vacaciones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                empleado_id INTEGER NOT NULL,
+                fecha_inicio TEXT NOT NULL,
+                fecha_fin TEXT NOT NULL,
+                dias REAL NOT NULL DEFAULT 1,
+                tipo TEXT NOT NULL DEFAULT 'Vacaciones Tomadas',
+                notas TEXT NOT NULL DEFAULT '',
+                creado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (empleado_id) REFERENCES rh_empleados(id) ON DELETE CASCADE
+            );
+
         """)
 
         migraciones = [

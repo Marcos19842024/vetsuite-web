@@ -183,7 +183,13 @@ def ver_pdf_reporte_rh(vista: str = "horas", anio: int | None = None, semana: in
     data["corte_hasta"] = corte_hasta.strip()[:10]
 
     buf = generar_pdf_reporte_rh(vista, data)
-    nombre = f"RH_Roles_W{semana:02d}_{anio}.pdf" if vista == "roles" else f"RH_Horas_Extras_{corte_hasta or anio}.pdf"
+    if vista == "roles":
+        nombre = f"RH_Roles_W{semana:02d}_{anio}.pdf"
+    elif vista == "vacaciones":
+        nombre = f"RH_Vacaciones_{corte_hasta or anio}.pdf"
+    else:
+        nombre = f"RH_Horas_Extras_{corte_hasta or anio}.pdf"
+
     return StreamingResponse(
         buf,
         media_type="application/pdf",
@@ -362,6 +368,56 @@ def guardar_turno_rh(
                  turno=excluded.turno, es_festivo=excluded.es_festivo""",
             (empleado_id, fecha.strip()[:10], turno.strip(), 1 if es_festivo else 0),
         )
+        conn.commit()
+    finally:
+        conn.close()
+    return JSONResponse({"ok": True})
+
+@router.post("/vacaciones")
+def guardar_vacaciones_rh(
+    vac_id: int = Form(0),
+    empleado_id: int = Form(...),
+    fecha_inicio: str = Form(...),
+    fecha_fin: str = Form(""),
+    dias: str = Form("1"),
+    tipo: str = Form("Vacaciones Tomadas"),
+    notas: str = Form(""),
+):
+    try:
+        dias_val = float(str(dias).replace(",", "").strip())
+    except ValueError:
+        dias_val = 0.0
+    if dias_val == 0:
+        raise HTTPException(400, "La cantidad de días debe ser distinta de 0.")
+
+    f_ini = fecha_inicio.strip()[:10]
+    f_fin = (fecha_fin or f_ini).strip()[:10]
+
+    conn = get_conn()
+    try:
+        if vac_id and vac_id > 0:
+            conn.execute(
+                """UPDATE rh_vacaciones
+                   SET empleado_id=?, fecha_inicio=?, fecha_fin=?, dias=?, tipo=?, notas=?
+                   WHERE id=?""",
+                (empleado_id, f_ini, f_fin, round(dias_val, 2), tipo.strip(), notas.strip(), vac_id),
+            )
+        else:
+            conn.execute(
+                """INSERT INTO rh_vacaciones (empleado_id, fecha_inicio, fecha_fin, dias, tipo, notas)
+                   VALUES (?,?,?,?,?,?)""",
+                (empleado_id, f_ini, f_fin, round(dias_val, 2), tipo.strip(), notas.strip()),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return JSONResponse({"ok": True})
+
+@router.delete("/vacaciones/{vac_id}")
+def eliminar_vacaciones_rh(vac_id: int):
+    conn = get_conn()
+    try:
+        conn.execute("DELETE FROM rh_vacaciones WHERE id=?", (vac_id,))
         conn.commit()
     finally:
         conn.close()

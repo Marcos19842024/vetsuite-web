@@ -41,6 +41,12 @@ def obtener_datos_rh_local(anio: int, semana: int) -> dict:
                 (dias_semana[0], dias_semana[6]),
             ).fetchall()
         ]
+
+        vac_raw = [
+            dict(r) for r in conn.execute(
+                "SELECT * FROM rh_vacaciones ORDER BY fecha_inicio DESC, id DESC"
+            ).fetchall()
+        ]
     finally:
         conn.close()
 
@@ -148,6 +154,57 @@ def obtener_datos_rh_local(anio: int, semana: int) -> dict:
             "celdas": celdas,
         })
 
+    # 4. Consolidar Vacaciones por empleado
+    vac_emp: dict[int, dict] = {}
+    for e in empleados:
+        anios_ant, dias_ley = _dias_vacaciones_lft(e.get("fecha_ingreso") or "")
+        vac_emp[e["id"]] = {
+            "empleado_id": e["id"],
+            "numero_empleado": e.get("numero_empleado") or "",
+            "nombre": e.get("nombre_completo") or "",
+            "puesto": e.get("puesto") or "",
+            "area": e.get("area") or "",
+            "fecha_ingreso": (e.get("fecha_ingreso") or "")[:10],
+            "estatus": e.get("estatus") or "ACTIVO",
+            "anios_antiguedad": anios_ant,
+            "dias_correspondientes": float(dias_ley),
+            "dias_tomados": 0.0,
+            "dias_restantes": float(dias_ley),
+        }
+
+    movimientos_vac = []
+    for v in vac_raw:
+        eid = v.get("empleado_id")
+        emp = mapa_emp.get(eid, {})
+        dias = float(v.get("dias") or 0)
+        tipo = (v.get("tipo") or "Vacaciones Tomadas").strip()
+
+        if eid in vac_emp:
+            tipo_low = tipo.lower()
+            if "saldo inicial" in tipo_low:
+                vac_emp[eid]["dias_correspondientes"] = round(dias, 2)
+            elif "ajuste" in tipo_low or "adicional" in tipo_low:
+                vac_emp[eid]["dias_correspondientes"] = round(vac_emp[eid]["dias_correspondientes"] + dias, 2)
+            else:
+                vac_emp[eid]["dias_tomados"] = round(vac_emp[eid]["dias_tomados"] + dias, 2)
+            vac_emp[eid]["dias_restantes"] = round(
+                vac_emp[eid]["dias_correspondientes"] - vac_emp[eid]["dias_tomados"], 2
+            )
+
+        movimientos_vac.append({
+            "id": v["id"],
+            "empleado_id": eid,
+            "empleado_nombre": emp.get("nombre_completo") or "Empleado",
+            "area": emp.get("area") or "",
+            "fecha_inicio": (v.get("fecha_inicio") or "")[:10],
+            "fecha_fin": (v.get("fecha_fin") or "")[:10],
+            "dias": round(dias, 2),
+            "tipo": tipo,
+            "notas": v.get("notas") or "",
+        })
+
+    resumen_vacaciones = sorted(vac_emp.values(), key=lambda x: x["nombre"].lower())
+
     return {
         "empleados": empleados,
         "resumen_horas": resumen_horas,
@@ -156,4 +213,32 @@ def obtener_datos_rh_local(anio: int, semana: int) -> dict:
         "dias_semana": dias_semana,
         "festivos_dias": sorted(festivos_dias),
         "filas_roles": filas_roles,
+        "resumen_vacaciones": resumen_vacaciones,
+        "movimientos_vacaciones": movimientos_vac
     }
+
+def _dias_vacaciones_lft(fecha_ingreso_str: str, ref: date | None = None) -> tuple[int, int]:
+    """Devuelve (años_antiguedad, dias_correspondientes_lft) según la Ley Federal del Trabajo vigente."""
+    if not fecha_ingreso_str:
+        return 0, 0
+    try:
+        ingreso = date.fromisoformat(str(fecha_ingreso_str)[:10])
+    except ValueError:
+        return 0, 0
+    hoy = ref or date.today()
+    anios = hoy.year - ingreso.year - ((hoy.month, hoy.day) < (ingreso.month, ingreso.day))
+    if anios < 1:
+        return 0, 0
+    if anios == 1:
+        return 1, 12
+    if anios == 2:
+        return 2, 14
+    if anios == 3:
+        return 3, 16
+    if anios == 4:
+        return 4, 18
+    if anios == 5:
+        return 5, 20
+    # De 6 a 10 años: 22 días; aumenta 2 días por cada 5 años adicionales
+    bloque = (anios - 6) // 5
+    return anios, 22 + (bloque * 2)

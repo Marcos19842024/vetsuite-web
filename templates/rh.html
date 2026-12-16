@@ -19,6 +19,11 @@
         </button>
     </li>
     <li class="nav-item">
+        <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRh('vacaciones', this)">
+            <i class="ti ti-beach me-1"></i>Vacaciones
+        </button>
+    </li>
+    <li class="nav-item">
         <button type="button" class="nav-link py-1 px-3 small" onclick="cambiarTabRh('roles', this)">
             <i class="ti ti-calendar-user me-1"></i>Roles de Trabajo
         </button>
@@ -103,7 +108,75 @@
     </div>
 </div>
 
-{# TAB 2: ROLES DE TRABAJO #}
+{# TAB 2: CONTROL DE VACACIONES #}
+<div id="panel-rh-vacaciones" class="d-none">
+    <div class="row g-3">
+        <div class="col-lg-5">
+            <div class="card tabla-full">
+                <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                    <span class="fw-bold small">Días por Colaborador (LFT)</span>
+                    <input type="text" id="buscador-rh-vac" placeholder="Filtrar..." class="form-control form-control-sm" style="width: 140px;" oninput="renderizarVacacionesRh()">
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-hover vet-tabla align-middle">
+                        <thead>
+                            <tr>
+                                <th>Colaborador</th>
+                                <th class="text-end">Por Ley</th>
+                                <th class="text-end">Tomados</th>
+                                <th class="text-end">Restantes</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-rh-vac-saldos"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card tabla-full">
+                <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="fw-bold small">Días Tomados</span>
+                        <div class="vet-toolbar-grupo" id="nav-semana-vac">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cambiarSemanaVac(-1)" title="Semana anterior">
+                                <i class="ti ti-chevron-left"></i>
+                            </button>
+                            <span class="badge bg-secondary px-2 py-1" id="lbl-semana-vac">Cargando...</span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cambiarSemanaVac(1)" title="Semana siguiente">
+                                <i class="ti ti-chevron-right"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <select id="filtro-emp-vac" class="form-select form-select-sm" style="width: 185px;" onchange="renderizarVacacionesRh()">
+                            <option value="">Todos los colaboradores</option>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" onclick="abrirModalVacacionesRh()">
+                            <i class="ti ti-plus me-1"></i>Registrar
+                        </button>
+                        {{ ui.boton("Ver PDF", "ti-file-type-pdf", "btn-outline-secondary", onclick="verPdfVacacionesRh()") }}
+                    </div>
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-hover vet-tabla align-middle">
+                        <thead>
+                            <tr>
+                                <th>Periodo</th>
+                                <th>Colaborador</th>
+                                <th class="text-end">Días</th>
+                                <th>Tipo / Notas</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-rh-vac-movs"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{# TAB 3: ROLES DE TRABAJO #}
 <div id="panel-rh-roles" class="d-none">
     <div class="card tabla-full">
         <div class="card-header py-2 d-flex justify-content-between align-items-center">
@@ -130,7 +203,7 @@
     </div>
 </div>
 
-{# TAB 3: DOCUMENTOS (BORRADORES LOCALES + ARCHIVADOS EN SUPABASE) #}
+{# TAB 4: DOCUMENTOS (BORRADORES LOCALES + ARCHIVADOS EN SUPABASE) #}
 <div id="panel-rh-docs" class="d-none">
     <div class="card tabla-full">
         <div class="card-header py-2 d-flex justify-content-between align-items-center">
@@ -390,6 +463,49 @@
     </form>
 {% endcall %}
 
+{% call ui.modal("modal-vacaciones-rh", "Registro de Vacaciones", "md") %}
+    <form id="form-vacaciones-rh" class="row g-2">
+        <input type="hidden" name="vac_id" id="vac-rh-id" value="0">
+        <div class="col-12">
+            <label class="form-label small fw-bold">Colaborador *</label>
+            <select name="empleado_id" id="vac-rh-emp-id" required class="form-select form-select-sm">
+                <option value="">— Seleccionar colaborador —</option>
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-bold">Fecha inicio *</label>
+            <input type="date" name="fecha_inicio" id="vac-rh-ini" required class="form-control form-control-sm" onchange="calcularDiasVacAuto()">
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-bold">Fecha fin *</label>
+            <input type="date" name="fecha_fin" id="vac-rh-fin" required class="form-control form-control-sm" onchange="calcularDiasVacAuto()">
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-bold">Días a descontar *</label>
+            <input type="number" step="0.5" name="dias" id="vac-rh-dias" required value="1" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-5">
+            <label class="form-label small fw-bold">Tipo</label>
+            <select name="tipo" id="vac-rh-tipo" class="form-select form-select-sm">
+                <option value="Vacaciones Tomadas">Vacaciones Tomadas (-)</option>
+                <option value="Saldo Inicial / Días Pendientes">Saldo Inicial / Días Pendientes (+)</option>
+                <option value="Ajuste / Días Adicionales">Ajuste / Días Adicionales (+)</option>
+            </select>
+        </div>
+        <div class="col-md-7">
+            <label class="form-label small">Observaciones</label>
+            <input type="text" name="notas" id="vac-rh-notas" placeholder="Ej. Periodo 2025-2026, días sueltos..." class="form-control form-control-sm">
+        </div>
+        <div class="col-12 d-flex justify-content-between align-items-center gap-2 mt-3">
+            <button type="button" class="btn btn-sm btn-outline-danger d-none" id="btn-eliminar-vac" onclick="eliminarVacacionesRh()">
+                <i class="ti ti-trash me-1"></i>Eliminar
+            </button>
+            <div class="ms-auto d-flex gap-2">
+                <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-vac">Guardar</button>
+            </div>
+        </div>
+    </form>
+{% endcall %}
 {% endblock %}
 
 {% block scripts %}
@@ -427,8 +543,9 @@ function cambiarTabRh(tab, btn) {
     document.querySelectorAll("#tabs-rh .nav-link").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById("panel-rh-horas").classList.toggle("d-none", tab !== "horas");
-    document.getElementById("panel-rh-docs").classList.toggle("d-none", tab !== "docs");
+    document.getElementById("panel-rh-vacaciones")?.classList.toggle("d-none", tab !== "vacaciones");
     document.getElementById("panel-rh-roles").classList.toggle("d-none", tab !== "roles");
+    document.getElementById("panel-rh-docs").classList.toggle("d-none", tab !== "docs");
 
     // Selector de semana visible solo en Roles de Trabajo
     document.getElementById("nav-semana-rh")?.classList.toggle("d-none", tab !== "roles");
@@ -461,6 +578,8 @@ async function cargarDatosRh(btn = null) {
         rhState.dias_semana = res.dias_semana || [];
         rhState.festivos_dias = res.festivos_dias || [];
         rhState.filas_roles = res.filas_roles || [];
+        rhState.resumen_vacaciones = res.resumen_vacaciones || [];
+        rhState.movimientos_vacaciones = res.movimientos_vacaciones || [];
 
         document.getElementById("lbl-semana-rh").textContent = `W${String(rhState.semana).padStart(2, "0")} · ${res.rango_legible}`;
 
@@ -504,7 +623,17 @@ async function cargarDatosRh(btn = null) {
             selEmpFilterDoc.value = empDocFiltActual;
         }
 
+        const selEmpVac = document.getElementById("filtro-emp-vac");
+        if (selEmpVac) {
+            const vacEmpActual = selEmpVac.value;
+            selEmpVac.innerHTML = '<option value="">Todos los colaboradores</option>' +
+                (rhState.resumen_vacaciones || []).map((e) => `<option value="${e.empleado_id}">${VetUI.escapeHtml(e.nombre)}</option>`).join("");
+            selEmpVac.value = vacEmpActual;
+        }
+
+
         rhState.empleados = res.empleados || [];
+        renderizarVacacionesRh()
         renderizarBancoHoras();
         renderizarDocsRh();
         renderizarRolesRh();
@@ -1033,6 +1162,137 @@ function verPdfRh() {
     }
 }
 
+let offsetSemanaVac = 0;
+
+function cambiarSemanaVac(delta) {
+    offsetSemanaVac += delta;
+    actualizarEtiquetaSemanaVac();
+    renderizarVacacionesRh();
+}
+
+function actualizarEtiquetaSemanaVac() {
+    const r = obtenerRangoJueMie(offsetSemanaVac);
+    const lbl = document.getElementById("lbl-semana-vac");
+    if (lbl) lbl.textContent = r.etiqueta;
+}
+
+function verPdfVacacionesRh() {
+    const r = obtenerRangoJueMie(offsetSemanaVac);
+    window.open(`/rh/pdf?vista=vacaciones&corte_hasta=${r.hasta}`, "_blank");
+}
+
+function renderizarVacacionesRh() {
+    const q = (document.getElementById("buscador-rh-vac")?.value || "").trim().toLowerCase();
+    const empFilt = document.getElementById("filtro-emp-vac")?.value || "";
+
+    const saldos = (rhState.resumen_vacaciones || []).filter((r) =>
+        !q || `${r.nombre} ${r.numero_empleado} ${r.area}`.toLowerCase().includes(q)
+    );
+    document.getElementById("tbody-rh-vac-saldos").innerHTML = saldos.map((r) => {
+        const clsRest = r.dias_restantes > 0 ? "text-success fw-bold" : (r.dias_restantes < 0 ? "text-danger fw-bold" : "text-muted");
+        const subAnt = r.fecha_ingreso ? `${r.anios_antiguedad} año(s)` : "Sin fecha ingreso";
+        return `<tr style="cursor:pointer;" onclick="seleccionarEmpVac('${r.empleado_id}')" title="Clic para filtrar">
+            <td>
+                <div class="fw-semibold">${VetUI.escapeHtml(r.nombre)}</div>
+                <div class="text-muted small">${VetUI.escapeHtml(r.area || r.puesto || "")} · ${subAnt}</div>
+            </td>
+            <td class="text-end small text-muted">${r.dias_correspondientes} d</td>
+            <td class="text-end small text-muted">${r.dias_tomados} d</td>
+            <td class="text-end ${clsRest}">${r.dias_restantes} d</td>
+        </tr>`;
+    }).join("") || '<tr><td colspan="4" class="text-center text-muted py-3">Sin colaboradores.</td></tr>';
+
+    const movs = (rhState.movimientos_vacaciones || []).filter((m) =>
+        !empFilt || String(m.empleado_id) === String(empFilt)
+    );
+    document.getElementById("tbody-rh-vac-movs").innerHTML = movs.map((m) => {
+        const rangoTxt = m.fecha_inicio === m.fecha_fin ? m.fecha_inicio : `${m.fecha_inicio} al ${m.fecha_fin}`;
+        const esAjuste = m.tipo.toLowerCase().includes("ajuste") || m.tipo.toLowerCase().includes("adicional") || m.tipo.toLowerCase().includes("saldo inicial");
+        return `<tr data-vac-id="${m.id}" style="cursor:pointer;" title="Doble clic para editar">
+            <td class="text-nowrap small">${rangoTxt}</td>
+            <td class="fw-semibold small">${VetUI.escapeHtml(m.empleado_nombre)}</td>
+            <td class="text-end fw-bold ${esAjuste ? "text-primary" : "text-warning-emphasis"}">${esAjuste ? "+" : "-"}${m.dias} d</td>
+            <td class="small text-muted">${VetUI.escapeHtml(m.tipo)}${m.notas ? ` · ${VetUI.escapeHtml(m.notas)}` : ""}</td>
+        </tr>`;
+    }).join("") || '<tr><td colspan="4" class="text-center text-muted py-3">Sin registros de vacaciones.</td></tr>';
+}
+
+function seleccionarEmpVac(eid) {
+    const sel = document.getElementById("filtro-emp-vac");
+    sel.value = String(sel.value) === String(eid) ? "" : eid;
+    renderizarVacacionesRh();
+}
+
+function calcularDiasVacAuto() {
+    const ini = document.getElementById("vac-rh-ini").value;
+    const fin = document.getElementById("vac-rh-fin").value;
+    if (!ini || !fin) return;
+    const d1 = new Date(ini + "T12:00:00");
+    const d2 = new Date(fin + "T12:00:00");
+    if (d2 >= d1) {
+        const diff = Math.round((d2 - d1) / 86400000) + 1;
+        document.getElementById("vac-rh-dias").value = diff;
+    }
+}
+
+function abrirModalVacacionesRh(vac = null) {
+    const selEmp = document.getElementById("vac-rh-emp-id");
+    const activosEmp = (rhState.resumen_vacaciones || []).filter((e) => (e.estatus || "ACTIVO").toUpperCase() !== "BAJA");
+    selEmp.innerHTML = '<option value="">— Seleccionar colaborador —</option>' +
+        activosEmp.map((e) => `<option value="${e.empleado_id}">${VetUI.escapeHtml(e.nombre)} (${e.dias_restantes} d disp.)</option>`).join("");
+
+    const hoy = new Date().toISOString().slice(0, 10);
+    const filtroAct = document.getElementById("filtro-emp-vac")?.value || "";
+
+    document.getElementById("vac-rh-id").value = vac ? vac.id : 0;
+    selEmp.value = vac ? vac.empleado_id : (filtroAct || "");
+    document.getElementById("vac-rh-ini").value = vac ? vac.fecha_inicio : hoy;
+    document.getElementById("vac-rh-fin").value = vac ? vac.fecha_fin : hoy;
+    document.getElementById("vac-rh-dias").value = vac ? vac.dias : 1;
+    document.getElementById("vac-rh-tipo").value = vac ? vac.tipo : "Vacaciones Tomadas";
+    document.getElementById("vac-rh-notas").value = vac ? (vac.notas || "") : "";
+
+    document.getElementById("btn-eliminar-vac")?.classList.toggle("d-none", !vac);
+    VetUI.abrirModal("modal-vacaciones-rh");
+}
+
+document.getElementById("tbody-rh-vac-movs")?.addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("tr[data-vac-id]");
+    if (!tr) return;
+    const vac = (rhState.movimientos_vacaciones || []).find((x) => String(x.id) === tr.dataset.vacId);
+    if (vac) abrirModalVacacionesRh(vac);
+});
+
+document.getElementById("form-vacaciones-rh")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-guardar-vac");
+    try {
+        const res = await VetUI.api("/rh/vacaciones", { method: "POST", body: new FormData(e.target) }, btn);
+        if (!res) return;
+        VetUI.cerrarModal("modal-vacaciones-rh");
+        VetUI.toast("Vacaciones registradas", "ok");
+        await cargarDatosRh();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+});
+
+async function eliminarVacacionesRh() {
+    const vacId = document.getElementById("vac-rh-id").value;
+    if (!vacId || vacId === "0" || !confirm("¿Seguro que deseas eliminar este registro de vacaciones?")) return;
+    const btn = document.getElementById("btn-eliminar-vac");
+    try {
+        const res = await VetUI.api(`/rh/vacaciones/${vacId}`, { method: "DELETE" }, btn);
+        if (!res) return;
+        VetUI.cerrarModal("modal-vacaciones-rh");
+        VetUI.toast("Registro eliminado", "ok");
+        await cargarDatosRh();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+actualizarEtiquetaSemanaVac();
 cargarPlantillaRh(document.getElementById("info-rh-tipo").value);
 cargarDatosRh();
 </script>

@@ -318,10 +318,16 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
     st_celda = ParagraphStyle("CeldaWrap", parent=styles["Normal"], fontName="Helvetica", fontSize=7.8, leading=9.5)
     st_sec = ParagraphStyle("SecEmp", parent=styles["Heading4"], fontName="Helvetica-Bold", fontSize=9.5, textColor=colors.HexColor("#0f172a"), spaceBefore=8, spaceAfter=3)
 
-    logo_path = Path(__file__).resolve().parents[2] / "static" / "logo.png"
-    subtitulo_rep = "Rol de Trabajo" if es_roles else "Reporte de Horas Extras"
+    logo_path = Path(__file__).resolve().parents[2] / "static" / "Logo.jpg"
+    if vista == "roles":
+        subtitulo_rep = "Rol de Trabajo"
+    elif vista == "vacaciones":
+        subtitulo_rep = "Control de Vacaciones"
+    else:
+        subtitulo_rep = "Reporte de Horas Extras"
+
     titulo_head = Paragraph(
-        f"<b>CLÍNICA VETERINARIA BAALAK · ANIMALIA PRADO</b><br/>"
+        f"<b>CLÍNICA VETERINARIA BAALAK · PRADO</b><br/>"
         f"<font size=8.5 color='#64748b'>Departamento de Recursos Humanos · {subtitulo_rep}</font>",
         styles["Normal"],
     )
@@ -355,6 +361,85 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
             ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ]))
         elementos.append(t)
+        doc.build(elementos)
+        buf.seek(0)
+        return buf
+
+    if vista == "vacaciones":
+        ref_fecha = date.fromisoformat(data["corte_hasta"]) if data.get("corte_hasta") else None
+        jue_ini, mie_fin = _rango_jueves_miercoles(ref_fecha)
+        jue_iso, mie_iso = jue_ini.isoformat(), mie_fin.isoformat()
+
+        elementos.append(Paragraph(
+            f"<b>Reporte Semanal de Control de Vacaciones</b><br/>"
+            f"<font size=8.5 color='#475569'>Corte semanal: <b>Jueves {jue_ini.strftime('%d/%m/%Y')} al Miércoles {mie_fin.strftime('%d/%m/%Y')}</b> · Emitido: {datetime.now().strftime('%d/%m/%Y %H:%M')}</font>",
+            styles["Normal"],
+        ))
+        elementos.append(Spacer(1, 0.25 * cm))
+
+        def _fmt_d(v: float) -> str:
+            return f"{v:g} d"
+
+        res_rows = [["Colaborador", "Ingreso / Antig.", "Por Ley", "Tomados", "Restantes"]]
+        for r in data.get("resumen_vacaciones") or []:
+            if (r.get("estatus") or "").upper() == "BAJA" and r["dias_tomados"] == 0:
+                continue
+            ant_txt = f"{r['fecha_ingreso']} ({r['anios_antiguedad']}a)" if r["fecha_ingreso"] else "Sin fecha"
+            res_rows.append([
+                r["nombre"],
+                ant_txt,
+                _fmt_d(r["dias_correspondientes"]),
+                _fmt_d(r["dias_tomados"]),
+                _fmt_d(r["dias_restantes"]),
+            ])
+
+        t_vac = Table(res_rows, colWidths=[6.2 * cm, 4.4 * cm, 2.6 * cm, 2.6 * cm, 2.8 * cm], repeatRows=1)
+        t_vac.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+            ("FONTNAME", (-1, 1), (-1, -1), "Helvetica-Bold"),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        elementos.append(t_vac)
+        elementos.append(Spacer(1, 0.35 * cm))
+
+        movs_vac = data.get("movimientos_vacaciones") or []
+        movs_sem = [m for m in movs_vac if jue_iso <= m["fecha_inicio"] <= mie_iso or jue_iso <= m["fecha_fin"] <= mie_iso]
+        lista_mostrar = movs_sem if movs_sem else movs_vac[:25]
+        titulo_det = "DÍAS TOMADOS EN LA SEMANA DEL CORTE (JUE–MIÉ)" if movs_sem else "HISTORIAL DE DÍAS TOMADOS / AJUSTES"
+
+        elementos.append(Paragraph(f"<b>{titulo_det}</b>", styles["Heading4"]))
+        det_rows = [["Colaborador", "Del", "Al", "Días", "Tipo / Observaciones"]]
+        for m in lista_mostrar:
+            det_rows.append([
+                m["empleado_nombre"],
+                m["fecha_inicio"],
+                m["fecha_fin"],
+                _fmt_d(m["dias"]),
+                Paragraph(escape(f"{m['tipo']}{': ' + m['notas'] if m['notas'] else ''}"), st_celda), # type: ignore
+            ])
+        if len(det_rows) == 1:
+            det_rows.append(["Sin días de vacaciones tomados en este periodo", "—", "—", "0 d", "—"])
+
+        t_det_v = Table(det_rows, colWidths=[5.2 * cm, 2.2 * cm, 2.2 * cm, 1.8 * cm, 7.2 * cm], repeatRows=1)
+        t_det_v.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.8),
+            ("ALIGN", (3, 0), (3, -1), "RIGHT"),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        elementos.append(t_det_v)
+
         doc.build(elementos)
         buf.seek(0)
         return buf
