@@ -1,7 +1,7 @@
 # core/rh/pdf_informativo.py
 """Generador de PDFs legales de RH compatible con la app de escritorio."""
 from __future__ import annotations
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 import io
@@ -294,6 +294,15 @@ def _fmt_hm(horas_dec: float) -> str:
         return f"{signo}{h}h"
     return f"{signo}{m}m"
 
+def _rango_jueves_miercoles(hoy: date | None = None) -> tuple[date, date]:
+    """Devuelve (jueves_inicio, miercoles_fin) de la semana operativa más reciente/actual."""
+    ref = hoy or date.today()
+    # weekday(): Lun=0, Mar=1, Mié=2, Jue=3, Vie=4, Sáb=5, Dom=6
+    dias_desde_jueves = (ref.weekday() - 3) % 7
+    jueves = ref - timedelta(days=dias_desde_jueves)
+    miercoles = jueves + timedelta(days=6)
+    return jueves, miercoles
+
 def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
     buf = io.BytesIO()
     es_roles = (vista == "roles")
@@ -306,47 +315,188 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
         bottomMargin=1.2 * cm,
     )
     styles = getSampleStyleSheet()
-    elementos = [
-        Paragraph("<b>CLÍNICA VETERINARIA BAALAK · PRADO</b>", styles["Heading3"]),
-    ]
+    st_celda = ParagraphStyle("CeldaWrap", parent=styles["Normal"], fontName="Helvetica", fontSize=7.8, leading=9.5)
+    st_sec = ParagraphStyle("SecEmp", parent=styles["Heading4"], fontName="Helvetica-Bold", fontSize=9.5, textColor=colors.HexColor("#0f172a"), spaceBefore=8, spaceAfter=3)
+
+    logo_path = Path(__file__).resolve().parents[2] / "static" / "logo.png"
+    subtitulo_rep = "Rol de Trabajo" if es_roles else "Reporte de Horas Extras"
+    titulo_head = Paragraph(
+        f"<b>CLÍNICA VETERINARIA BAALAK · ANIMALIA PRADO</b><br/>"
+        f"<font size=8.5 color='#64748b'>Departamento de Recursos Humanos · {subtitulo_rep}</font>",
+        styles["Normal"],
+    )
+
+    if logo_path.exists():
+        img = Image(str(logo_path), width=1.8 * cm, height=1.8 * cm, kind="proportional")
+        t_h = Table([[img, titulo_head]], colWidths=[2.1 * cm, 16.5 * cm])
+        t_h.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+        elementos = [t_h, HRFlowable(width="100%", thickness=1.2, color=colors.HexColor("#2563eb"), spaceAfter=6)]
+    else:
+        elementos = [titulo_head, HRFlowable(width="100%", thickness=1.2, color=colors.HexColor("#2563eb"), spaceAfter=6)]
 
     if es_roles:
-        elementos.append(Paragraph(f"Rol de Turnos Semanal — W{data['semana']:02d} ({data['anio']}) · {data['rango_legible']}", styles["Normal"]))
-        elementos.append(Spacer(1, 0.3 * cm)) # type: ignore
+        elementos.append(Paragraph(f"<b>Rol de Turnos Semanal — W{data['semana']:02d} ({data['anio']}) · {data['rango_legible']}</b>", styles["Normal"]))
+        elementos.append(Spacer(1, 0.25 * cm))
         dias_nom = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
         th = ["Colaborador", "Área / Puesto"] + [f"{dias_nom[i]} {d[8:10]}/{d[5:7]}" for i, d in enumerate(data["dias_semana"])]
         rows = [th]
         for f in data["filas_roles"]:
             rows.append([f["nombre"], f["area"] or f["puesto"] or "—"] + [c["turno"] or "—" for c in f["celdas"]])
         t = Table(rows, colWidths=[5.2 * cm, 3.8 * cm] + [2.3 * cm] * 7, repeatRows=1)
-    else:
-        elementos.append(Paragraph(f"Reporte Consolidado de Banco de Horas · Emitido: {datetime.now().strftime('%d/%m/%Y')}", styles["Normal"]))
-        elementos.append(Spacer(1, 0.3 * cm)) # type: ignore
-        rows = [["No. Emp", "Colaborador", "Área / Puesto", "Acumuladas", "Canjeadas", "Saldo Actual"]]
-        for r in data["resumen_horas"]:
-            rows.append([
-                r["numero_empleado"] or "—",
-                r["nombre"],
-                r["area"] or r["puesto"] or "—",
-                _fmt_hm(r["acumuladas"]),
-                _fmt_hm(r["canjeadas"]),
-                _fmt_hm(r["saldo"]),
-            ])
-        t = Table(rows, colWidths=[2.0 * cm, 6.2 * cm, 4.5 * cm, 2.2 * cm, 2.2 * cm, 2.2 * cm], repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("ALIGN", (2, 0), (-1, -1), "CENTER"),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        elementos.append(t)
+        doc.build(elementos)
+        buf.seek(0)
+        return buf
 
-    t.setStyle(TableStyle([
+    # --- REPORTE SEMANAL DE BANCO DE HORAS (CORTE JUEVES A MIÉRCOLES) ---
+    ref_fecha = date.fromisoformat(data["corte_hasta"]) if data.get("corte_hasta") else None
+    jue_ini, mie_fin = _rango_jueves_miercoles(ref_fecha)
+    jue_iso, mie_iso = jue_ini.isoformat(), mie_fin.isoformat()
+
+    elementos.append(Paragraph(
+        f"<b>Reporte Semanal de Banco de Horas Extras</b><br/>"
+        f"<font size=8.5 color='#475569'>Periodo semanal: <b>Jueves {jue_ini.strftime('%d/%m/%Y')} al Miércoles {mie_fin.strftime('%d/%m/%Y')}</b> · Emitido: {datetime.now().strftime('%d/%m/%Y %H:%M')}</font>",
+        styles["Normal"],
+    ))
+    elementos.append(Spacer(1, 0.25 * cm))
+
+    movs_todos = data.get("movimientos_horas") or []
+    movs_por_emp: dict[int, list[dict]] = {}
+    for m in movs_todos:
+        movs_por_emp.setdefault(m["empleado_id"], []).append(m)
+
+    # 1. Tabla Resumen Ejecutivo por Colaborador
+    resumen_rows = [["Colaborador", "Área", "Saldo Anterior", "Acum. Semana", "Canj. Semana", "Saldo Total"]]
+    empleados_con_detalle = []
+
+    for emp in data.get("resumen_horas") or []:
+        eid = emp["empleado_id"]
+        movs_e = sorted(movs_por_emp.get(eid, []), key=lambda x: (x["fecha"], x["id"]))
+
+        saldo_ant = 0.0
+        acum_sem = 0.0
+        canj_sem = 0.0
+        movs_semana = []
+        movs_previos = []
+
+        for m in movs_e:
+            f = (m.get("fecha") or "")[:10]
+            delta = m["horas"] if m["signo"] > 0 else -m["horas"]
+            if f < jue_iso:
+                saldo_ant += delta
+                movs_previos.append(m)
+            elif jue_iso <= f <= mie_iso:
+                if m["signo"] > 0:
+                    acum_sem += m["horas"]
+                else:
+                    canj_sem += m["horas"]
+                movs_semana.append(m)
+
+        saldo_fin = round(saldo_ant + acum_sem - canj_sem, 6)
+
+        # Incluir en el reporte a quienes tengan saldo pendiente o actividad esta semana
+        if abs(saldo_fin) > 0.0001 or acum_sem > 0 or canj_sem > 0:
+            resumen_rows.append([
+                emp["nombre"],
+                emp["area"] or emp["puesto"] or "—",
+                _fmt_hm(saldo_ant),
+                f"+{_fmt_hm(acum_sem)}" if acum_sem > 0 else "0m",
+                f"-{_fmt_hm(canj_sem)}" if canj_sem > 0 else "0m",
+                _fmt_hm(saldo_fin),
+            ])
+            empleados_con_detalle.append({
+                "emp": emp,
+                "saldo_ant": saldo_ant,
+                "acum_sem": acum_sem,
+                "canj_sem": canj_sem,
+                "saldo_fin": saldo_fin,
+                "movs_previos": movs_previos,
+                "movs_semana": movs_semana,
+            })
+
+    if len(resumen_rows) == 1:
+        resumen_rows.append(["Sin saldos ni movimientos pendientes en este corte", "", "0m", "0m", "0m", "0m"])
+
+    t_res = Table(resumen_rows, colWidths=[5.6 * cm, 3.6 * cm, 2.4 * cm, 2.4 * cm, 2.4 * cm, 2.4 * cm], repeatRows=1)
+    t_res.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("ALIGN", (2, 0), (-1, -1), "CENTER" if es_roles else "RIGHT"),
+        ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
         ("ALIGN", (0, 0), (1, -1), "LEFT"),
+        ("FONTNAME", (-1, 1), (-1, -1), "Helvetica-Bold"),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
     ]))
-    elementos.append(t) # type: ignore
-    doc.build(elementos) # type: ignore
+    elementos.append(t_res)
+    elementos.append(Spacer(1, 0.35 * cm))
+
+    # 2. Desglose Detallado por Empleado (Semana Actual + Acumulado Anterior con Motivos)
+    if empleados_con_detalle:
+        elementos.append(Paragraph("<b>DESGLOSE DE MOVIMIENTOS Y MOTIVOS POR COLABORADOR</b>", styles["Heading4"]))
+
+    for item in empleados_con_detalle:
+        emp = item["emp"]
+        elementos.append(Paragraph(
+            f"{escape(emp['nombre'])} <font size=8 color='#64748b'>({escape(emp['area'] or emp['puesto'] or 'General')})</font> — "
+            f"<font size=8>Anterior: <b>{_fmt_hm(item['saldo_ant'])}</b> · Esta semana: <b>+{_fmt_hm(item['acum_sem'])} / -{_fmt_hm(item['canj_sem'])}</b> · "
+            f"Total a favor: <b>{_fmt_hm(item['saldo_fin'])}</b></font>",
+            st_sec,
+        ))
+
+        det_rows = [["Periodo", "Fecha", "Tipo de movimiento", "Tiempo", "Motivo / Justificación"]]
+
+        # Mostrar historial previo si tiene saldo acumulado de semanas pasadas
+        if abs(item["saldo_ant"]) > 0.0001 and item["movs_previos"]:
+            for m in item["movs_previos"]:
+                s_txt = "+" if m["signo"] > 0 else "-"
+                det_rows.append([
+                    "Sem. anterior",
+                    m["fecha"],
+                    m["tipo"],
+                    f"{s_txt}{_fmt_hm(m['horas'])}",
+                    Paragraph(escape(m.get("motivo") or "—"), st_celda), # type: ignore
+                ])
+
+        # Mostrar movimientos de la semana actual (Jue a Mié)
+        for m in item["movs_semana"]:
+            s_txt = "+" if m["signo"] > 0 else "-"
+            det_rows.append([
+                "Esta semana",
+                m["fecha"],
+                m["tipo"],
+                f"{s_txt}{_fmt_hm(m['horas'])}",
+                Paragraph(escape(m.get("motivo") or "—"), st_celda), # type: ignore
+            ])
+
+        t_det = Table(det_rows, colWidths=[2.3 * cm, 2.1 * cm, 4.0 * cm, 2.0 * cm, 8.4 * cm], repeatRows=1)
+        t_det.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.8),
+            ("ALIGN", (3, 0), (3, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        elementos.append(t_det)
+
+    doc.build(elementos)
     buf.seek(0)
     return buf

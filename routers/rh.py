@@ -173,16 +173,17 @@ def generar_documento_rh(
     return JSONResponse({"ok": True, "archivo": nombre_pdf, "url": url_ver})
 
 @router.get("/pdf")
-def ver_pdf_reporte_rh(vista: str = "horas", anio: int | None = None, semana: int | None = None):
+def ver_pdf_reporte_rh(vista: str = "horas", anio: int | None = None, semana: int | None = None, corte_hasta: str = ""):
     if anio is None or semana is None:
         anio, semana = semana_actual()
     data = obtener_datos_rh_local(anio, semana)
     data["anio"] = anio
     data["semana"] = semana
     data["rango_legible"] = rango_semana_legible(anio, semana)
+    data["corte_hasta"] = corte_hasta.strip()[:10]
 
     buf = generar_pdf_reporte_rh(vista, data)
-    nombre = f"RH_Roles_W{semana:02d}_{anio}.pdf" if vista == "roles" else f"RH_Banco_Horas_{anio}.pdf"
+    nombre = f"RH_Roles_W{semana:02d}_{anio}.pdf" if vista == "roles" else f"RH_Horas_Extras_{corte_hasta or anio}.pdf"
     return StreamingResponse(
         buf,
         media_type="application/pdf",
