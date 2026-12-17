@@ -9,13 +9,13 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
-from core.rh.db_rh import obtener_datos_rh_local
+from core.rh.db_rh import obtener_datos_rh_local, cargar_config_rh, guardar_config_rh, obtener_datos_rh_local
+
 from core.rh.pdf_informativo import PLANTILLAS_TEXTO, generar_pdf_borrador_rh, generar_pdf_reporte_rh
 from shared.db import get_conn
 from shared.fechas import rango_semana_legible, semana_actual
 from shared.rutas import RH_DIR, RH_DOCS_DIR, UPLOADS_DIR
 from shared.templates_shared import templates
-
 router = APIRouter(prefix="/rh", tags=["recursos humanos"])
 
 TIPOS_GENERALES = {"Comunicado General", "Circular", "Aviso", "Lineamiento"}
@@ -422,3 +422,17 @@ def eliminar_vacaciones_rh(vac_id: int):
     finally:
         conn.close()
     return JSONResponse({"ok": True})
+
+@router.post("/config-puestos")
+async def guardar_puestos_rh(request: Request):
+    payload = await request.json()
+    cfg = cargar_config_rh()
+    if "puestos" in payload and isinstance(payload["puestos"], dict):
+        for sec in ("Baalak Central", "Baalak Prado", "Eventos"):
+            if sec in payload["puestos"]:
+                lista = [str(x).strip() for x in payload["puestos"][sec] if str(x).strip()]
+                cfg["puestos"][sec] = lista
+    if "mostrar_eventos" in payload:
+        cfg["mostrar_eventos"] = bool(payload["mostrar_eventos"])
+    guardar_config_rh(cfg)
+    return JSONResponse({"ok": True, "config_rh": cfg})

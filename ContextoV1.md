@@ -227,3 +227,56 @@ vetsuite_web/
 ├── README.md
 ├── requirements.txt
 └── vetsuite.db                          # Base de datos SQLite principal (WAL)
+
+Contexto General del Proyecto: VetSuite Web
+
+
+1. Descripción y Entorno
+
+• Propósito: Sistema web integral de gestión administrativa, operativa y contable para Clínica Veterinaria Baalak (sucursales Baalak Central y Baalak Prado, ubicadas en San Francisco de Campeche, Campeche, México).
+• Arquitectura y Red: Aplicación local privada ejecutándose sobre macOS (/Users/marcos/Applications/vetsuite_web/), servida con FastAPI + Uvicorn (--host 0.0.0.0 --port 8000) mediante LaunchAgent (com.vetsuite.web.plist, recargable con el alias vet-reload y logs en vet-logs).
+• Control de Acceso: Restringido por dirección IP privada (core/permisos_ip.py), permitiendo acceso en red local LAN y desde la sucursal remota (Windows en Prado) mediante red privada punto a punto Tailscale (100.x.y.z) sin exponer puertos a internet.
+
+2. Stack Tecnológico
+
+• Backend: Python 3.14 ( venv), FastAPI, Uvicorn, Jinja2.
+• Base de Datos Principal: SQLite local (vetsuite.db, inicializada en shared/db.py vía get_conn() y init_db()).
+• Generación de Reportes: openpyxl (Excel) y reportlab (PDFs institucionales con membrete y logo en static/Logo.jpg).
+• Frontend: HTML5 + Jinja2 ( templates/base.htmly macros en templates/components/ui.html), Tabler CSS/JS + Tabler Icons ( ti ti-*), JavaScript modular ( static/app.js, objeto global window.VetUI).
+
+3. Estructura de Directorios y Fuente Única de Verdad (shared/rutas.py)
+
+• main.py: Punto de entrada, registro de routers y middleware de permisos por IP.
+• shared/:
+	• rutas.py: Fuente única de verdad para todas las rutas (ROOT, JSON_DIR, UPLOADS_DIR, DB_FILE, INGRESOS_DIR, EGRESOS_DIR, CORTE_SEMANAL_DIR, SERVICIOS_EXTERNOS_DIR, RECORDATORIOS_DIR, CONVENIOS_DIR, CPC_DIR, RH_DIR, RH_DOCS_DIR, RH_CONFIG).
+	• db.py: Conexión SQLite y esquema completo (init_db()).
+	• fechas.py: Semanas ISO, formatos legibles y rangos operativos.
+	• texto.py: Normalización de texto y formato moneda MXN (fmt_monto).
+	• excel_styles.py: Estilos uniformes para exportaciones Excel.
+	• arbol.py: Construcción de árboles jerárquicos (Año -> Mes -> Semana).
+• routers/: Endpoints FastAPI por módulo (ingresos.py, egresos.py, recordatorios.py, corte_semanal.py, servicios_externos.py, convenios.py, cuentas_por_cobrar.py, rh.py, uploads.py, permisos_ip.py).
+• core/: Lógica de negocio, parsers de Excel/XML y generadores de PDF por módulo.
+• templates/: Vistas Jinja2 heredando de base.html.
+• uploads/: Almacenamiento físico organizado por módulo (servido de forma segura vía /uploads/ver/{ruta_relativa}).
+• json/: Archivos de configuración JSON por módulo (rh_config.json, configuraciones de convenios, CPC, etc.).
+
+4. Módulos Activos del Sistema
+
+1. Ingresos (/ingresos): Ingesta y consulta de CFDI emitidos (XML/PDF), desglose por sucursal y árbol histórico.
+2. Egresos (/egresos): Descarga automática del SAT y carga manual múltiple de XML/PDF, clasificación PUE/PPD y árbol histórico.
+3. Corte Semanal (/corte_semanal): Captura diaria por sucursal (Baalak y Prado), cálculo de efectivo cobrado/depositado, egresos, 12 rubros por cobrar, cierre semanal, árbol histórico y descarga simultánea de Excel + PDF con estructura idéntica.
+4. Servicios Externos (/servicios_externos): Control semanal de estudios/servicios externos, pagos, liquidaciones y árbol histórico.
+5. Convenios (/convenios): Creación, impresión de pagarés/convenios, seguimiento de pagos parciales y Expediente Digital (uploads/convenios/{FOLIO}_{PROPIETARIO}/) con carga múltiple de pagarés firmados e identificaciones.
+6. Cuentas por Cobrar (/cuentas_por_cobrar): Importación desde reportes QVET, semáforo de antigüedad, cruce automático con convenios, envío de estados de cuenta por WhatsApp y bitácora de seguimiento.
+7. Recordatorios (/recordatorios): Importación de citas, vacunas/seguimiento y listas libres desde QVET, generación de mensajes personalizados para WhatsApp y vista móvil responsiva con cabecera fija (sticky) y tarjetas táctiles.
+8. Recursos Humanos ( /rh— 100% SQLite local):
+	• Banco de Horas: Control de horas extras acumuladas y canjeadas en formato exacto Xh Ym, corte semanal Jueves a Miércoles (para nómina de viernes) y reporte PDF con desglose y motivos por colaborador.
+	• Vacaciones: Cálculo automático de días por antigüedad según la Ley Federal del Trabajo (LFT) cruzado con fecha_ingreso, soporte para saldo inicial y días sueltos, corte semanal Jueves–Miércoles y reporte PDF.
+	• Roles de Trabajo: Matriz semanal invertida (Puestos a la izquierda × Fechas arriba × Colaboradores adentro) dividida en Baalak Central, Baalak Prado y tabla opcional de Eventos / Stand Externo, con edición de puestos en json/rh_config.json, alta/edición de colaboradores y reporte PDF.
+	• Documentos: Generador de formatos legales con membrete y logo (Actas Administrativas, Llamadas de Atención, Cambios de Horario, Comisiones Temporales, Comunicados, Circulares, Avisos, Memorándums y Lineamientos), guardado de borradores locales en uploads/rh/ y carga del documento escaneado firmado (eliminando automáticamente el borrador sin firmar).
+
+5. Convenciones de Diseño y Código (Strict Rules)
+
+• Consistencia Visual: Todas las vistas usan {{ ui.header(...) }}, barra .vet-toolbar con botones btn-outline-*, pestañas nav-tabs compactas (py-1 px-3 small), tablas .vet-tabla dentro de .vet-tabla-wrap y modales {% call ui.modal(...) %} gestionados con VetUI.abrirModal / VetUI.cerrarModal.
+• Interacción: Un clic selecciona o filtra; doble clic sobre una fila o celda abre el modal de edición o detalle.
+• Backend & Frontend: Usar VetUI.api(url, opciones, boton) para peticiones fetch con bloqueo anti-doble clic y notificaciones VetUI.toast(msg, tipo). Nunca definir rutas de carpetas fuera de shared/rutas.py.

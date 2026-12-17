@@ -342,25 +342,53 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
 
     if es_roles:
         elementos.append(Paragraph(f"<b>Rol de Turnos Semanal — W{data['semana']:02d} ({data['anio']}) · {data['rango_legible']}</b>", styles["Normal"]))
-        elementos.append(Spacer(1, 0.25 * cm))
+        elementos.append(Spacer(1, 0.2 * cm))
         dias_nom = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
-        th = ["Colaborador", "Área / Puesto"] + [f"{dias_nom[i]} {d[8:10]}/{d[5:7]}" for i, d in enumerate(data["dias_semana"])]
-        rows = [th]
-        for f in data["filas_roles"]:
-            rows.append([f["nombre"], f["area"] or f["puesto"] or "—"] + [c["turno"] or "—" for c in f["celdas"]])
-        t = Table(rows, colWidths=[5.2 * cm, 3.8 * cm] + [2.3 * cm] * 7, repeatRows=1)
-        t.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 8),
-            ("ALIGN", (2, 0), (-1, -1), "CENTER"),
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ]))
-        elementos.append(t)
+        dias_sem = data["dias_semana"]
+        th_dias = [f"{dias_nom[i]} {d[8:10]}/{d[5:7]}" for i, d in enumerate(dias_sem)]
+
+        cfg = data.get("config_rh") or {}
+        puestos_cfg = cfg.get("puestos") or {}
+        secciones = ["Baalak Central", "Baalak Prado"]
+        if cfg.get("mostrar_eventos"):
+            secciones.append("Eventos")
+
+        for sec in secciones:
+            lista_puestos = puestos_cfg.get(sec) or []
+            if not lista_puestos:
+                continue
+            elementos.append(Paragraph(f"<b>{escape(sec.upper())}</b>", styles["Heading4"]))
+            rows = [["Puesto"] + th_dias]
+            for puesto in lista_puestos:
+                clave_busq = f"{sec}::{puesto}".lower()
+                fila = [puesto]
+                for d in dias_sem:
+                    nombres = []
+                    for f in data.get("filas_roles") or []:
+                        cel = next((c for c in f.get("celdas") or [] if c["fecha"] == d), None)
+                        if cel and (cel.get("turno") or "").strip().lower() == clave_busq:
+                            nombres.append(f["nombre"])
+                    fila.append("\n".join(nombres) if nombres else "—")
+                rows.append(fila)
+
+            t = Table(rows, colWidths=[4.5 * cm] + [2.95 * cm] * 7, repeatRows=1)
+            t.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.8),
+                ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+                ("ALIGN", (0, 0), (0, -1), "LEFT"),
+                ("FONTNAME", (0, 1), (0, -1), "Helvetica-Bold"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+            ]))
+            elementos.append(t)
+            elementos.append(Spacer(1, 0.3 * cm))
+
         doc.build(elementos)
         buf.seek(0)
         return buf

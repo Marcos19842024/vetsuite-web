@@ -4,6 +4,37 @@ from __future__ import annotations
 from datetime import date, timedelta
 from shared.db import get_conn
 
+import json
+from shared.rutas import RH_CONFIG
+
+DEFAULT_RH_CONFIG = {
+    "puestos": {
+        "Baalak Central": ["Recepción", "Pensión", "MVZ. En turno"],
+        "Baalak Prado": ["MVZ. En turno", "Recepción"],
+        "Eventos": ["Stand Principal", "Atención / Ventas", "Apoyo Médico"],
+    },
+    "mostrar_eventos": False,
+}
+
+def cargar_config_rh() -> dict:
+    if RH_CONFIG.exists():
+        try:
+            data = json.loads(RH_CONFIG.read_text(encoding="utf-8"))
+            puestos = DEFAULT_RH_CONFIG["puestos"].copy()
+            puestos.update(data.get("puestos") or {})
+            return {
+                "puestos": puestos,
+                "mostrar_eventos": bool(data.get("mostrar_eventos", False)),
+            }
+        except Exception:
+            pass
+    guardar_config_rh(DEFAULT_RH_CONFIG)
+    return DEFAULT_RH_CONFIG
+
+def guardar_config_rh(cfg: dict) -> None:
+    RH_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    RH_CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
 def _signo_movimiento(tipo: str) -> int:
     t = (tipo or "").strip().lower()
     if any(k in t for k in ("canje", "descuento", "pago", "resta", "salida", "uso", "tomada", "-")):
@@ -214,7 +245,8 @@ def obtener_datos_rh_local(anio: int, semana: int) -> dict:
         "festivos_dias": sorted(festivos_dias),
         "filas_roles": filas_roles,
         "resumen_vacaciones": resumen_vacaciones,
-        "movimientos_vacaciones": movimientos_vac
+        "movimientos_vacaciones": movimientos_vac,
+        "config_rh": cargar_config_rh()
     }
 
 def _dias_vacaciones_lft(fecha_ingreso_str: str, ref: date | None = None) -> tuple[int, int]:
