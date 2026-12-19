@@ -65,5 +65,7 @@ def asegurar_directorios() -> None:
         RECORDATORIOS_DIR,
         CONVENIOS_DIR,
         CPC_DIR,
+        RH_DIR,
+        RH_DOCS_DIR
     ):
         carpeta.mkdir(parents=True, exist_ok=True)

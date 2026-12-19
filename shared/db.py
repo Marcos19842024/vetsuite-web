@@ -331,6 +331,42 @@ def init_db() -> None:
                 FOREIGN KEY (empleado_id) REFERENCES rh_empleados(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS fp_config (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                presupuesto_semanal REAL NOT NULL DEFAULT 2205.0,
+                bono_mensual REAL NOT NULL DEFAULT 1500.0,
+                semana_bono INTEGER NOT NULL DEFAULT 1
+            );
+            INSERT OR IGNORE INTO fp_config (id, presupuesto_semanal, bono_mensual, semana_bono)
+            VALUES (1, 2205.0, 1500.0, 1);
+
+            CREATE TABLE IF NOT EXISTS fp_cuentas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL,
+                categoria TEXT NOT NULL, -- 'prestamo', 'tarjeta', 'extra', 'congelada'
+                saldo_inicial REAL NOT NULL DEFAULT 0,
+                saldo_pendiente REAL NOT NULL DEFAULT 0,
+                cuota_referencia REAL NOT NULL DEFAULT 0,
+                frecuencia TEXT DEFAULT 'semanal',
+                dia_corte INTEGER,
+                dia_vencimiento INTEGER,
+                fecha_limite TEXT,
+                estado TEXT NOT NULL DEFAULT 'activa', -- 'activa', 'congelada', 'liquidada'
+                notas TEXT DEFAULT '',
+                creado_en TEXT DEFAULT (datetime('now', 'localtime'))
+            );
+
+            CREATE TABLE IF NOT EXISTS fp_cuotas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cuenta_id INTEGER NOT NULL,
+                fecha_programada TEXT NOT NULL,
+                monto REAL NOT NULL DEFAULT 0,
+                pagado INTEGER NOT NULL DEFAULT 0,
+                fecha_pago TEXT,
+                FOREIGN KEY (cuenta_id) REFERENCES fp_cuentas(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_fp_cuotas_fecha ON fp_cuotas(fecha_programada);
+
         """)
 
         migraciones = [

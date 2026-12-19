@@ -14,6 +14,7 @@ MODULOS_DISPONIBLES = [
     "cuentas_por_cobrar",
     "costos_servicios",
     "rh",
+    "finanzas_personales",
 ]
 
 NOMBRES_MODULOS = {
@@ -26,13 +27,15 @@ NOMBRES_MODULOS = {
     "cuentas_por_cobrar": "Cuentas por Cobrar",
     "costos_servicios": "Costos de Servicios",
     "rh": "Recursos Humanos",
+    "finanzas_personales": "Finanzas Personales",
 }
 
 _ALIASES_LEGACY = {
     "corte semanal": "corte_semanal",
     "servicios externos": "servicios_externos",
     "cuentas por cobrar": "cuentas_por_cobrar",
-    "costos de servicios": "costos_servicios"
+    "costos de servicios": "costos_servicios",
+    "finanzas personales": "finanzas_personales"
 }
 
 _DEFAULT = {
