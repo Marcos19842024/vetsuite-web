@@ -33,7 +33,9 @@
             <i class="ti ti-file-certificate me-1"></i>Documentos
         </button>
     </li>
-    {{ ui.boton("Colaborador", "ti-user-plus", "btn-outline-secondary", onclick="abrirModalEmpleadoRh()") }}
+    <li>
+        {{ ui.boton("Colaborador", "ti-user-plus", "btn-outline-secondary", onclick="abrirModalEmpleadoRh()") }}
+    </li>
 </ul>
 
 {# TAB 1: BANCO DE HORAS #}
@@ -387,16 +389,18 @@
     </form>
 {% endcall %}
 
-{% call ui.modal("modal-generar-doc-rh", "Generar Formato Oficial (PDF)", "lg") %}
+{% call ui.modal("modal-generar-doc-rh", "Generar / Editar Formato Oficial (PDF)", "lg") %}
     <form id="form-info-rh" class="row g-2">
-        <input type="hidden" name="doc_id" id="info-rh-edit-id" value="0">
+        <input type="hidden" name="doc_id" id="info-rh-doc-id" value="0">
+        <input type="hidden" name="destinatarios_ids" id="info-rh-dest-ids" value="">
+
         <div class="col-md-5">
             <label class="form-label small fw-bold">1. Tipo de Formato *</label>
             <select name="tipo_documento" id="info-rh-tipo" class="form-select form-select-sm" onchange="cargarPlantillaRh(this.value)">
                 <option value="Llamada de Atención">Llamada de Atención</option>
                 <option value="Acta Administrativa">Acta Administrativa</option>
                 <option value="Cambio de Horario">Cambio de Horario</option>
-                <option value="Comisión Temporal">Comisión Temporal (Cobertura de Área)</option>
+                <option value="Comisión Temporal">Comisión Temporal</option>
                 <option value="Comunicado General">Comunicado General</option>
                 <option value="Circular">Circular</option>
                 <option value="Aviso">Aviso</option>
@@ -404,69 +408,82 @@
                 <option value="Lineamiento">Lineamiento</option>
             </select>
         </div>
-        <div class="col-md-7" id="wrap-emp-doc-rh">
-            <label class="form-label small fw-bold">2. Selecciona Colaborador *</label>
+
+        <div class="col-md-3">
+            <label class="form-label small fw-bold">2. Alcance *</label>
+            <select name="modo_destino" id="info-rh-modo" class="form-select form-select-sm" onchange="cambiarModoDestinoRh(this.value)">
+                <option value="individual">Individual</option>
+                <option value="area">Por Área / Selección</option>
+                <option value="general">General (Todos)</option>
+            </select>
+        </div>
+
+        <div class="col-md-4" id="wrap-emp-doc-rh">
+            <label class="form-label small fw-bold">3. Colaborador *</label>
             <select name="empleado_id" id="info-rh-emp-id" class="form-select form-select-sm">
-                <option value="">— Seleccionar colaborador —</option>
+                <option value="">— Seleccionar —</option>
             </select>
         </div>
-        <div class="col-md-7 d-none" id="wrap-alcance-doc-rh">
-            <label class="form-label small fw-bold">2. Dirigido a</label>
-            <select name="alcance_comunicado" class="form-select form-select-sm">
-                <option value="TODO EL PERSONAL COLABORADOR (BAALAK CENTRAL Y PRADO)">Todo el personal (Baalak Central y Prado)</option>
-                <option value="TODO EL PERSONAL COLABORADOR — BAALAK CENTRAL">Todo el personal — Baalak Central</option>
-                <option value="TODO EL PERSONAL COLABORADOR — BAALAK PRADO">Todo el personal — Baalak Prado</option>
-            </select>
+
+        <div class="col-md-4 d-none" id="wrap-alcance-doc-rh">
+            <label class="form-label small fw-bold">3. Dirigido a</label>
+            <input type="text" name="alcance_comunicado" id="info-rh-alcance-txt" value="TODO EL PERSONAL COLABORADOR" class="form-control form-control-sm" placeholder="Ej. ÁREA DE RECEPCIÓN">
         </div>
-        <div id="asistente-comision-rh" class="card bg-light border mb-3 col-12 mt-2 d-none">
-            <div class="card-body py-2 px-3">
-                <div class="fw-semibold text-primary small mb-2">
-                <i class="ti ti-wand me-1"></i>Llenado automático de Comisión Temporal
+
+        {# Sección colapsable: Selección por área / colaboradores #}
+        <div class="col-12 d-none" id="wrap-checklist-area-rh">
+            <details id="det-checklist-area-rh" open class="border rounded p-2 bg-light">
+                <summary class="small fw-bold text-primary" style="cursor:pointer;">
+                    <i class="ti ti-users me-1"></i>Seleccionar colaboradores que firmarán (clic para plegar/desplegar)
+                </summary>
+                <div class="mt-2">
+                    <div class="d-flex flex-wrap justify-content-end gap-1 mb-1" id="btns-filtro-area-rh"></div>
+                    <div id="checklist-empleados-rh" class="row g-1" style="max-height: 115px; overflow-y: auto;"></div>
                 </div>
-                <div class="row g-2">
-                <div class="col-md-6">
-                    <label class="form-label small mb-1">Colaborador ausente (incapacidad)</label>
-                    <select id="com-ausente" class="form-select form-select-sm" onchange="actualizarTextoComision()">
-                    <option value="">— Seleccionar de la lista —</option>
-                    </select>
+            </details>
+        </div>
+
+        {# Sección colapsable: Asistente de redacción con IA #}
+        <div class="col-12 mt-1">
+            <details id="det-asistente-ia-rh" class="border rounded p-2 bg-light">
+                <summary class="small fw-bold text-primary d-flex justify-content-between align-items-center" style="cursor:pointer;">
+                    <span><i class="ti ti-sparkles me-1"></i>Asistente de redacción con IA (clic para redactar desde ideas)</span>
+                </summary>
+                <div class="mt-2">
+                    <textarea id="info-rh-notas-ia" rows="3" class="form-control form-control-sm mb-2"
+                              placeholder="Describe aquí en tus propias palabras qué pasó, qué hablaste con el colaborador y los acuerdos tomados..."></textarea>
+                    <div class="d-flex justify-content-end">
+                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="btn-redactar-ia-rh" onclick="procesarIaRh('redactar', this)">
+                            <i class="ti ti-wand me-1"></i>Redactar documento con IA
+                        </button>
+                    </div>
                 </div>
-                <div class="col-md-6">
-                    <label class="form-label small mb-1">Área a cubrir</label>
-                    <input type="text" id="com-area" class="form-control form-control-sm" placeholder="Ej. Recepción / Hospitalización" oninput="actualizarTextoComision()">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label small mb-1">Fecha inicio</label>
-                    <input type="date" id="com-inicio" class="form-control form-control-sm" onchange="actualizarTextoComision()">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label small mb-1">Fecha término</label>
-                    <input type="date" id="com-fin" class="form-control form-control-sm" onchange="actualizarTextoComision()">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label small mb-1">Fecha reincorporación</label>
-                    <input type="date" id="com-regreso" class="form-control form-control-sm" onchange="actualizarTextoComision()">
-                </div>
-                <div class="col-md-5">
-                    <label class="form-label small mb-1">Modalidad</label>
-                    <select id="com-modalidad" class="form-select form-select-sm" onchange="actualizarTextoComision()">
-                    <option value="Cobertura total del área">Cobertura total del área</option>
-                    <option value="Apoyo parcial dentro de su turno">Apoyo parcial dentro de su turno</option>
-                    </select>
-                </div>
-                <div class="col-md-7">
-                    <label class="form-label small mb-1">Horario temporal / Bloques</label>
-                    <input type="text" id="com-horario" class="form-control form-control-sm" placeholder="Ej. 09:00 a 17:00 hrs (30 min comida)" oninput="actualizarTextoComision()">
-                </div>
+            </details>
+        </div>
+
+        <div class="col-12 mt-2">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
+                <label class="form-label small fw-bold mb-0">Contenido del documento *</label>
+                <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn btn-outline-secondary py-0 px-2" onclick="procesarIaRh('formal', this)" title="Hacer más formal y legal">
+                        <i class="ti ti-scale me-1"></i>Más formal
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary py-0 px-2" onclick="procesarIaRh('breve', this)" title="Hacer más breve y directo">
+                        <i class="ti ti-arrows-minimize me-1"></i>Más breve
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary py-0 px-2" onclick="procesarIaRh('ortografia', this)" title="Corregir ortografía y sintaxis">
+                        <i class="ti ti-spell-check me-1"></i>Ortografía
+                    </button>
                 </div>
             </div>
+            <textarea name="cuerpo" id="info-rh-cuerpo" rows="12" required class="form-control form-control-sm"
+            style="max-height: 44vh; resize: vertical;"></textarea>
         </div>
-        <div class="col-12 mt-2">
-            <label class="form-label small fw-bold">3. Contenido del documento *</label>
-            <textarea name="cuerpo" id="info-rh-cuerpo" rows="11" required class="form-control form-control-sm"></textarea>
-        </div>
-        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+
+        <div class="col-12 d-flex justify-content-end gap-2 pt-2 pb-1 mt-2 border-top bg-white"
+             style="position: sticky; bottom: -1rem; z-index: 10;">
             <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-generar-info-rh">
-                <i class="ti ti-printer me-1"></i>Generar Formato (PDF)
+                <i class="ti ti-printer me-1"></i>Generar PDF
             </button>
         </div>
     </form>
@@ -754,22 +771,6 @@ function renderizarRolesRh() {
     }).join("");
 }
 
-function renderizarDocsRh() {
-    const tipo = el("filtro-tipo-doc")?.value || "", emp = el("filtro-emp-doc")?.value || "";
-    el("tbody-rh-docs").innerHTML = rhState.documentos.filter((d) => {
-        if (tipo && d.tipo_documento !== tipo) return false;
-        if (emp === "__general__" && d.empleado_id) return false;
-        if (emp && emp !== "__general__" && String(d.empleado_id) !== emp) return false;
-        return true;
-    }).map((d) => {
-        const est = d.esta_firmado ? `<span class="badge bg-success-lt text-success ms-1">Archivado</span>` : `<span class="badge bg-warning-lt text-warning ms-1">Pendiente</span>`;
-        const bVer = d.url_ver ? `<a href="${d.url_ver}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2">Ver</a>` : "";
-        const bSub = !d.esta_firmado ? `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 ms-1" onclick="abrirModalSubirFirmadoRh(${d.id})">Subir Firmado</button>` : "";
-        const bDel = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-1" onclick="eliminarDocumentoRh(${d.id})"><i class="ti ti-trash"></i></button>`;
-        return `<tr><td class="small text-nowrap">${d.fecha_emision}</td><td><span class="badge bg-primary-lt text-primary">${VetUI.escapeHtml(d.tipo_documento)}</span>${est}</td><td class="fw-semibold">${VetUI.escapeHtml(d.empleado_nombre)}</td><td class="small text-muted">${VetUI.escapeHtml(d.area || d.puesto || "—")}</td><td class="small">${VetUI.escapeHtml(d.motivo_resumen)}</td><td class="text-end text-nowrap">${bVer}${bSub}${bDel}</td></tr>`;
-    }).join("") || `<tr><td colspan="6" class="text-center text-muted py-3">Sin documentos</td></tr>`;
-}
-
 function toggleFiltro(id, val, fn) { el(id).value = el(id).value === String(val) ? "" : val; fn(); }
 
 function abrirModalHorasRh(mov = null) {
@@ -827,18 +828,6 @@ function abrirModalPuestosRh() {
     el("txt-puestos-prado").value = (p["Baalak Prado"] || []).join("\n");
     el("txt-puestos-eventos").value = (p["Eventos"] || []).join("\n");
     VetUI.abrirModal("modal-puestos-rh");
-}
-
-function cargarPlantillaRh(t) {
-    el("info-rh-cuerpo").value = PLANTILLAS_RH[t] || "";
-    const gen = TIPOS_GENERALES_RH.has(t);
-    el("wrap-emp-doc-rh")?.classList.toggle("d-none", gen);
-    el("wrap-alcance-doc-rh")?.classList.toggle("d-none", !gen);
-}
-
-function abrirModalGenerarDocRh() {
-    cargarPlantillaRh(el("info-rh-tipo").value);
-    VetUI.abrirModal("modal-generar-doc-rh");
 }
 
 function abrirModalSubirFirmadoRh(id) {
@@ -941,17 +930,6 @@ async function toggleTablaEventosRh(act) {
     cargarDatosRh();
 }
 
-el("form-info-rh")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const res = await VetUI.api("/rh/generar-documento", { method: "POST", body: new FormData(e.target) }, el("btn-generar-info-rh"));
-    if (res) {
-        VetUI.cerrarModal("modal-generar-doc-rh");
-        VetUI.toast("PDF generado", "ok");
-        cargarDatosRh();
-        if (res.url) window.open(res.url, "_blank");
-    }
-});
-
 el("form-subir-firmado-rh")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (await VetUI.api("/rh/subir-firmado", { method: "POST", body: new FormData(e.target) }, el("btn-confirmar-firmado-rh"))) {
@@ -961,6 +939,164 @@ el("form-subir-firmado-rh")?.addEventListener("submit", async (e) => {
         cargarDatosRh();
     }
 });
+
+function renderizarDocsRh() {
+    const tipo = el("filtro-tipo-doc")?.value || "", emp = el("filtro-emp-doc")?.value || "";
+    el("tbody-rh-docs").innerHTML = rhState.documentos.filter((d) => {
+        if (tipo && d.tipo_documento !== tipo) return false;
+        if (emp === "__general__" && d.empleado_id) return false;
+        if (emp && emp !== "__general__" && String(d.empleado_id) !== emp) return false;
+        return true;
+    }).map((d) => {
+        const est = d.esta_firmado
+            ? `<span class="badge bg-success-lt text-success ms-1">Archivado</span>`
+            : `<span class="badge bg-warning-lt text-warning ms-1">Pendiente</span>`;
+        const bSub = !d.esta_firmado
+            ? `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2" onclick="abrirModalSubirFirmadoRh(${d.id})">Subir Firmado</button>`
+            : "";
+        const bDel = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-1" onclick="eliminarDocumentoRh(${d.id})" title="Eliminar"><i class="ti ti-trash"></i></button>`;
+        const accionDbl = d.esta_firmado
+            ? (d.url_ver ? `window.open('${d.url_ver}', '_blank')` : "")
+            : `editarDocumentoRh(${d.id})`;
+        const tipDbl = d.esta_firmado ? "Doble clic para ver PDF archivado" : "Doble clic para editar borrador";
+
+        return `<tr data-doc-id="${d.id}" style="cursor:pointer" ondblclick="${accionDbl}" title="${tipDbl}">
+            <td class="small text-nowrap">${d.fecha_emision}</td>
+            <td><span class="badge bg-primary-lt text-primary">${VetUI.escapeHtml(d.tipo_documento)}</span>${est}</td>
+            <td class="fw-semibold">${VetUI.escapeHtml(d.empleado_nombre)}</td>
+            <td class="small text-muted">${VetUI.escapeHtml(d.area || d.puesto || "—")}</td>
+            <td class="small">${VetUI.escapeHtml(d.motivo_resumen)}</td>
+            <td class="text-end text-nowrap">${bSub}${bDel}</td>
+        </tr>`;
+    }).join("") || `<tr><td colspan="6" class="text-center text-muted py-3">Sin documentos</td></tr>`;
+}
+
+function cambiarModoDestinoRh(modo) {
+    el("wrap-emp-doc-rh")?.classList.toggle("d-none", modo !== "individual");
+    el("wrap-alcance-doc-rh")?.classList.toggle("d-none", modo === "individual");
+    el("wrap-checklist-area-rh")?.classList.toggle("d-none", modo !== "area");
+    if (modo === "general") el("info-rh-alcance-txt").value = "TODO EL PERSONAL COLABORADOR";
+    if (modo === "area") {
+        el("info-rh-alcance-txt").value = "PERSONAL DE ÁREA SELECCIONADA";
+        poblarChecklistAreaRh();
+    }
+}
+
+function poblarChecklistAreaRh() {
+    const activos = rhState.empleados.filter((e) => (e.estatus || "ACTIVO").toUpperCase() !== "BAJA");
+    const areas = [...new Set(activos.map((e) => (e.area || "").trim()).filter(Boolean))];
+    el("btns-filtro-area-rh").innerHTML = areas.map((ar) =>
+        `<button type="button" class="btn btn-xs btn-outline-primary py-0 px-1" onclick="marcarAreaRh('${VetUI.escapeHtml(ar)}')">${VetUI.escapeHtml(ar)}</button>`
+    ).join("") + `<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1" onclick="marcarAreaRh('')">Limpiar</button>`;
+
+    el("checklist-empleados-rh").innerHTML = activos.map((e) => `
+        <div class="col-md-4">
+            <label class="form-check small mb-0">
+                <input class="form-check-input chk-dest-rh" type="checkbox" value="${e.id}" data-area="${VetUI.escapeHtml((e.area || "").trim())}">
+                <span class="form-check-label">${VetUI.escapeHtml(e.nombre_completo)}</span>
+            </label>
+        </div>`).join("");
+}
+
+function marcarAreaRh(area) {
+    document.querySelectorAll(".chk-dest-rh").forEach((chk) => {
+        chk.checked = Boolean(area && chk.dataset.area.toLowerCase() === area.toLowerCase());
+    });
+    if (area) el("info-rh-alcance-txt").value = `PERSONAL DEL ÁREA: ${area.toUpperCase()}`;
+}
+
+function cargarPlantillaRh(t, conservarTexto = false) {
+    if (!conservarTexto) el("info-rh-cuerpo").value = PLANTILLAS_RH[t] || "";
+    const modo = TIPOS_GENERALES_RH.has(t) ? "general" : "individual";
+    el("info-rh-modo").value = modo;
+    cambiarModoDestinoRh(modo);
+}
+
+function abrirModalGenerarDocRh() {
+    el("info-rh-doc-id").value = 0;
+    cargarPlantillaRh(el("info-rh-tipo").value, false);
+    VetUI.abrirModal("modal-generar-doc-rh");
+}
+
+function editarDocumentoRh(docId) {
+    const d = rhState.documentos.find((x) => Number(x.id) === Number(docId));
+    if (!d) return;
+    el("info-rh-doc-id").value = d.id;
+    el("info-rh-tipo").value = d.tipo_documento;
+    el("info-rh-cuerpo").value = d.cuerpo_texto || d.motivo_resumen || "";
+    const modo = d.empleado_id ? "individual" : "general";
+    el("info-rh-modo").value = modo;
+    cambiarModoDestinoRh(modo);
+    if (d.empleado_id) el("info-rh-emp-id").value = d.empleado_id;
+    VetUI.abrirModal("modal-generar-doc-rh");
+}
+
+el("form-info-rh")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const modo = el("info-rh-modo").value;
+    if (modo === "individual" && !el("info-rh-emp-id").value) {
+        return VetUI.toast("Selecciona un colaborador.", "warn");
+    }
+    if (modo === "area") {
+        const ids = [...document.querySelectorAll(".chk-dest-rh:checked")].map((c) => c.value);
+        if (!ids.length) return VetUI.toast("Marca al menos un colaborador.", "warn");
+        el("info-rh-dest-ids").value = ids.join(",");
+    } else {
+        el("info-rh-dest-ids").value = "";
+    }
+    const res = await VetUI.api("/rh/generar-documento", { method: "POST", body: new FormData(e.target) }, el("btn-generar-info-rh"));
+    if (res) {
+        VetUI.cerrarModal("modal-generar-doc-rh");
+        VetUI.toast("PDF generado", "ok");
+        cargarDatosRh();
+        if (res.url) window.open(res.url, "_blank");
+    }
+});
+
+async function procesarIaRh(accion = "redactar", btn = null) {
+    const notas = (el("info-rh-notas-ia")?.value || "").trim();
+    const textoActual = (el("info-rh-cuerpo")?.value || "").trim();
+
+    if (accion === "redactar" && !notas) {
+        return VetUI.toast("Escribe primero en el cuadro de IA qué pasó o qué quieres comunicar.", "warn");
+    }
+    if (accion !== "redactar" && !textoActual) {
+        return VetUI.toast("El contenido del documento está vacío.", "warn");
+    }
+
+    const tipo = el("info-rh-tipo").value;
+    const modo = el("info-rh-modo").value;
+    let colaborador = el("info-rh-alcance-txt")?.value || "Todo el personal";
+    if (modo === "individual") {
+        const sel = el("info-rh-emp-id");
+        colaborador = sel.selectedIndex > 0 ? sel.options[sel.selectedIndex].text : "el colaborador";
+    }
+
+    const boton = btn || el("btn-redactar-ia-rh");
+    try {
+        const res = await VetUI.api("/rh/redactar-ia", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                accion,
+                tipo_documento: tipo,
+                colaborador,
+                notas,
+                texto_actual: textoActual,
+            }),
+        }, boton);
+        if (!res || !res.ok) return;
+
+        el("info-rh-cuerpo").value = res.texto;
+        if (accion === "redactar") {
+            el("det-asistente-ia-rh")?.removeAttribute("open");
+        }
+
+        VetUI.toast("Texto actualizado con IA", "ok");
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
 
 async function eliminarMovimientoHorasRh() { if (confirm("¿Eliminar?")) { await VetUI.api(`/rh/banco-horas/${el("bh-mov-id").value}`, { method: "DELETE" }); VetUI.cerrarModal("modal-horas-rh"); cargarDatosRh(); } }
 async function eliminarVacacionesRh() { if (confirm("¿Eliminar?")) { await VetUI.api(`/rh/vacaciones/${el("vac-rh-id").value}`, { method: "DELETE" }); VetUI.cerrarModal("modal-vacaciones-rh"); cargarDatosRh(); } }

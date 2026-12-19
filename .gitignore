@@ -7,6 +7,7 @@ vetsuite.db-wal
 vetsuite.db-shm
 *.db
 *.sqlite
+.env
 
 # ============================================================
 # Uploads (todo)

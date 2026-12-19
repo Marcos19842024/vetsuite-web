@@ -5,6 +5,10 @@ import datetime
 import re
 import unicodedata
 from pathlib import Path
+import os
+from pathlib import Path
+from google import genai
+from google.genai import types
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -19,6 +23,94 @@ from shared.templates_shared import templates
 router = APIRouter(prefix="/rh", tags=["recursos humanos"])
 
 TIPOS_GENERALES = {"Comunicado General", "Circular", "Aviso", "Lineamiento"}
+
+def _obtener_gemini_key() -> str:
+    clave = os.getenv("GEMINI_API_KEY", "").strip()
+    if clave:
+        return clave
+    env_file = Path(__file__).resolve().parents[1] / ".env"
+    if env_file.exists():
+        for linea in env_file.read_text(encoding="utf-8").splitlines():
+            linea = linea.strip()
+            if linea.startswith("GEMINI_API_KEY="):
+                return linea.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+@router.post("/redactar-ia")
+async def redactar_documento_ia(request: Request):
+    data = await request.json()
+    accion = (data.get("accion") or "redactar").strip()
+    tipo_documento = (data.get("tipo_documento") or "Documento").strip()
+    colaborador = (data.get("colaborador") or "el personal").strip()
+    notas = (data.get("notas") or "").strip()
+    texto_actual = (data.get("texto_actual") or "").strip()
+
+    api_key = _obtener_gemini_key()
+    if not api_key:
+        raise HTTPException(
+            500,
+            "No se encontró GEMINI_API_KEY en el archivo .env de vetsuite_web.",
+        )
+
+    prompt_sistema = (
+        "Eres el responsable de Recursos Humanos de una clínica veterinaria en San Francisco de Campeche, México "
+        "(Clínica Veterinaria Baalak / Prado). Redactas y editas documentos laborales internos conforme a la "
+        "Ley Federal del Trabajo vigente en México.\n\n"
+        "Reglas estrictas:\n"
+        "1. Devuelve ÚNICAMENTE el texto limpio del cuerpo del documento (sin saludos conversacionales, sin 'Aquí tienes...', "
+        "sin bloques ``` ni asteriscos **).\n"
+        "2. No incluyas encabezado de clínica ni bloques de firmas al final (el PDF ya los genera solo)."
+    )
+
+    if accion == "formal":
+        if not texto_actual:
+            raise HTTPException(400, "No hay texto en el documento para hacer más formal.")
+        prompt_usuario = (
+            f"Reescribe el siguiente {tipo_documento} dirigido a {colaborador} elevando su tono a un lenguaje "
+            f"jurídico-laboral más formal y sólido conforme a la Ley Federal del Trabajo de México, conservando "
+            f"todos los hechos y acuerdos:\n\n{texto_actual}"
+        )
+    elif accion == "breve":
+        if not texto_actual:
+            raise HTTPException(400, "No hay texto en el documento para resumir.")
+        prompt_usuario = (
+            f"Haz más breve, directo y conciso el siguiente {tipo_documento} dirigido a {colaborador}, "
+            f"sin perder la formalidad ni omitir hechos, fechas o acuerdos clave:\n\n{texto_actual}"
+        )
+    elif accion == "ortografia":
+        if not texto_actual:
+            raise HTTPException(400, "No hay texto en el documento para revisar.")
+        prompt_usuario = (
+            f"Corrige únicamente la ortografía, puntuación, acentos y sintaxis del siguiente {tipo_documento}, "
+            f"manteniendo su estructura y sentido original:\n\n{texto_actual}"
+        )
+    else:
+        if not notas:
+            raise HTTPException(400, "Escribe primero los hechos o puntos clave que quieres comunicar.")
+        prompt_usuario = (
+            f"Tipo de formato: {tipo_documento}\n"
+            f"Dirigido a: {colaborador}\n"
+            f"Redacta el cuerpo formal completo integrando estos hechos, fechas y acuerdos:\n{notas}"
+        )
+
+    try:
+        client = genai.Client(api_key=api_key)
+        resp = await client.aio.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt_usuario,
+            config=types.GenerateContentConfig(
+                system_instruction=prompt_sistema,
+                temperature=0.3,
+            ),
+        )
+        texto_generado = (resp.text or "").strip()
+        if not texto_generado:
+            raise HTTPException(500, "La IA devolvió una respuesta vacía.")
+        return JSONResponse({"ok": True, "texto": texto_generado})
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Error Gemini: {e}")
 
 def _limpiar_nombre_rh(texto: str) -> str:
     s = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode("ascii")
@@ -96,8 +188,10 @@ def datos_rh(anio: int | None = None, semana: int | None = None):
 def generar_documento_rh(
     doc_id: int = Form(0),
     tipo_documento: str = Form(...),
+    modo_destino: str = Form("individual"),
     empleado_id: str = Form(""),
     alcance_comunicado: str = Form("TODO EL PERSONAL COLABORADOR"),
+    destinatarios_ids: str = Form(""),
     cuerpo: str = Form(...),
 ):
     cuerpo_limpio = cuerpo.strip()
@@ -112,9 +206,19 @@ def generar_documento_rh(
                 "SELECT * FROM rh_empleados WHERE UPPER(estatus) != 'BAJA' ORDER BY nombre_completo"
             ).fetchall()
         ]
-        es_general = (tipo_documento in TIPOS_GENERALES) or not empleado_id.strip()
+
+        es_general = (modo_destino in ("general", "area")) or (tipo_documento in TIPOS_GENERALES and not empleado_id.strip())
         empleado = None
-        if not es_general:
+        lista_firmas = activos
+
+        if modo_destino == "area":
+            ids_sel = {int(x) for x in destinatarios_ids.split(",") if x.strip().isdigit()}
+            if not ids_sel:
+                raise HTTPException(400, "Selecciona al menos un colaborador para el documento por área.")
+            lista_firmas = [e for e in activos if int(e["id"]) in ids_sel]
+        elif not es_general:
+            if not empleado_id.strip():
+                raise HTTPException(400, "Selecciona un colaborador.")
             row = conn.execute("SELECT * FROM rh_empleados WHERE id=?", (int(empleado_id),)).fetchone()
             if not row:
                 raise HTTPException(404, "Colaborador no encontrado.")
@@ -130,7 +234,7 @@ def generar_documento_rh(
             empleado=empleado,
             tipo_documento=tipo_documento.strip(),
             cuerpo_texto=cuerpo_limpio,
-            empleados_activos=activos,
+            empleados_activos=lista_firmas,
             alcance_comunicado=alcance_comunicado,
         )
 

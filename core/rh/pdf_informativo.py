@@ -118,7 +118,8 @@ def generar_pdf_borrador_rh(
     alcance_comunicado: str = "TODO EL PERSONAL COLABORADOR",
 ) -> Path:
     ruta_destino.parent.mkdir(parents=True, exist_ok=True)
-    es_comunicado = empleado is None or tipo_documento == "Comunicado General"
+    TIPOS_GENERALES = {"Comunicado General", "Circular", "Aviso", "Lineamiento"}
+    es_comunicado = empleado is None or tipo_documento in TIPOS_GENERALES
 
     doc = SimpleDocTemplate(
         str(ruta_destino),

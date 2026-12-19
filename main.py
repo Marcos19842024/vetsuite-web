@@ -5,6 +5,7 @@ import getpass
 import logging
 import sqlite3
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,7 +32,7 @@ from shared.rutas import DB_FILE, JSON_DIR, ROOT, UPLOADS_DIR, asegurar_director
 from shared.templates_shared import templates
 
 log = logging.getLogger("vetsuite")
-
+load_dotenv()
 
 def _verificar_permisos_escritura() -> None:
     log.info("VetSuite arrancando como usuario: %s", getpass.getuser())
