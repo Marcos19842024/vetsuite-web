@@ -343,14 +343,15 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS fp_cuentas (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 nombre TEXT NOT NULL,
-                categoria TEXT NOT NULL, -- 'prestamo', 'tarjeta', 'extra', 'congelada'
+                categoria TEXT NOT NULL, -- 'tarjeta', 'pago_unico', 'prestamo', 'convenio'
                 saldo_inicial REAL NOT NULL DEFAULT 0,
                 saldo_pendiente REAL NOT NULL DEFAULT 0,
-                cuota_referencia REAL NOT NULL DEFAULT 0,
-                frecuencia TEXT DEFAULT 'semanal',
+                cuota_referencia REAL NOT NULL DEFAULT 0, -- Pago mínimo (TC) o monto de cada pago
+                frecuencia TEXT DEFAULT 'semanal', -- 'semanal', 'quincenal', 'mensual', 'unico'
+                num_pagos INTEGER NOT NULL DEFAULT 1,
                 dia_corte INTEGER,
                 dia_vencimiento INTEGER,
-                fecha_limite TEXT,
+                fecha_primer_pago TEXT,
                 estado TEXT NOT NULL DEFAULT 'activa', -- 'activa', 'congelada', 'liquidada'
                 notas TEXT DEFAULT '',
                 creado_en TEXT DEFAULT (datetime('now', 'localtime'))
@@ -359,13 +360,15 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS fp_cuotas (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 cuenta_id INTEGER NOT NULL,
-                fecha_programada TEXT NOT NULL,
-                monto REAL NOT NULL DEFAULT 0,
+                num_pago INTEGER NOT NULL DEFAULT 1,
+                fecha_vencimiento TEXT NOT NULL,     -- Fecha real en que vence el pago
+                fecha_apartado TEXT NOT NULL,        -- Viernes en que debes apartar este monto
+                monto REAL NOT NULL DEFAULT 0,       -- Monto apartado ese viernes
                 pagado INTEGER NOT NULL DEFAULT 0,
                 fecha_pago TEXT,
                 FOREIGN KEY (cuenta_id) REFERENCES fp_cuentas(id) ON DELETE CASCADE
             );
-            CREATE INDEX IF NOT EXISTS idx_fp_cuotas_fecha ON fp_cuotas(fecha_programada);
+            CREATE INDEX IF NOT EXISTS idx_fp_cuotas_apartado ON fp_cuotas(fecha_apartado);
 
         """)
 

@@ -1,22 +1,16 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
 
-{% block title %}Finanzas Personales — VetSuite Web{% endblock %}
-
 {% block content %}
-    {{ ui.header("Finanzas Personales", "Control privado de deudas, tarjetas y flujo semanal", "ti-wallet") }}
+    {{ ui.header("Finanzas Personales", "Control de deudas y apartado semanal", "ti-wallet") }}
 
     <div class="vet-toolbar mb-3">
         <div class="d-flex gap-2 flex-wrap">
             {{ ui.boton("Nueva deuda", "ti-plus", "outline-primary", onclick="abrirModalCuenta()") }}
             {{ ui.boton("Registrar abono", "ti-cash", "outline-success", onclick="abrirModalAbono()") }}
         </div>
-        <div class="vet-toolbar-grupo">
-            {% set items_mas = [
-                {"texto": "Presupuesto semanal y bono", "icono": "ti-settings", "onclick": "VetUI.abrirModal('modalConfigFP')"},
-                {"texto": "Importar Excel", "icono": "ti-file-spreadsheet", "onclick": "VetUI.abrirModal('modalImportarFP')"}
-            ] %}
-            {{ ui.menu_mas(items_mas) }}
+        <div class="d-flex gap-2">
+            {{ ui.boton("Presupuesto y bono", "ti-settings", "outline-secondary", onclick="VetUI.abrirModal('modalConfigFP')") }}
         </div>
     </div>
 
@@ -32,8 +26,16 @@
         <div class="col-sm-6 col-lg-3">
             <div class="card card-sm">
                 <div class="card-body">
+                    <div class="text-secondary small">Préstamos y Convenios</div>
+                    <div class="h2 mb-0">{{ resumen.total_prestamos | moneda }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="card card-sm">
+                <div class="card-body">
                     <div class="text-secondary small">Tarjetas de Crédito</div>
-                    <div class="h2 mb-0">{{ resumen.total_tarjetas | moneda }}</div>
+                    <div class="h2 mb-0 text-primary">{{ resumen.total_tc | moneda }}</div>
                 </div>
             </div>
         </div>
@@ -45,22 +47,20 @@
                 </div>
             </div>
         </div>
-        <div class="col-sm-6 col-lg-3">
-            <div class="card card-sm">
-                <div class="card-body">
-                    <div class="text-secondary small">Congelada (Baalak W)</div>
-                    <div class="h2 mb-0 text-muted">{{ resumen.total_congelada | moneda }}</div>
-                </div>
-            </div>
-        </div>
     </div>
 
     <ul class="nav nav-tabs mb-3" role="tablist">
         <li class="nav-item">
-            <a class="nav-link active py-1 px-3 small" data-bs-toggle="tab" href="#tab-calendario">Calendario de Viernes</a>
+            <a class="nav-link active py-1 px-3 small" data-bs-toggle="tab" href="#tab-calendario">Calendario de Apartado</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link py-1 px-3 small" data-bs-toggle="tab" href="#tab-cuentas">Todas las Cuentas ({{ cuentas|length }})</a>
+            <a class="nav-link py-1 px-3 small" data-bs-toggle="tab" href="#tab-prestamos">Préstamos y Convenios ({{ cuentas_prestamos|length }})</a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link py-1 px-3 small" data-bs-toggle="tab" href="#tab-tc">Tarjetas de Crédito ({{ cuentas_tc|length }})</a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link py-1 px-3 small" data-bs-toggle="tab" href="#tab-extras">Extras / Pago Único ({{ cuentas_extras|length }})</a>
         </li>
     </ul>
 
@@ -70,19 +70,22 @@
                 <table class="table table-vcenter vet-tabla">
                     <thead>
                         <tr>
-                            <th>Viernes</th>
+                            <th>Viernes de Nómina</th>
                             <th>Presupuesto</th>
-                            <th>Total a Pagar</th>
-                            <th>Diferencia</th>
-                            <th>Detalle de Cuotas (doble clic para marcar pagada)</th>
+                            <th>A Apartar</th>
+                            <th>Libre / Déficit</th>
+                            <th>Desglose de Apartados (doble clic para marcar pagado)</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for s in semanas %}
-                            {% set diff = cfg.presupuesto_semanal - s.total %}
+                            {% set diff = s.presupuesto - s.total %}
                             <tr>
-                                <td class="fw-bold">{{ s.fecha }}</td>
-                                <td>{{ cfg.presupuesto_semanal | moneda }}</td>
+                                <td class="fw-bold">
+                                    {{ s.fecha }}
+                                    {% if s.con_bono %}<span class="badge bg-green-lt ms-1">+Bono</span>{% endif %}
+                                </td>
+                                <td>{{ s.presupuesto | moneda }}</td>
                                 <td class="fw-bold">{{ s.total | moneda }}</td>
                                 <td class="{{ 'text-danger fw-bold' if diff < 0 else 'text-success fw-bold' }}">
                                     {{ diff | moneda }}
@@ -91,18 +94,19 @@
                                     <div class="d-flex flex-wrap gap-1">
                                         {% for item in s["items"] %}
                                             <span class="badge bg-outline-secondary cursor-pointer"
-                                                ondblclick="toggleCuota({{ item.id }})"
-                                                title="Doble clic para marcar como pagada">
+                                                    ondblclick="toggleCuota({{ item.id }})"
+                                                    title="Pago #{{ item.num_pago }} (vence {{ item.fecha_vencimiento }}) — Doble clic para marcar pagado">
                                                 {{ item.cuenta_nombre }}: {{ item.monto | moneda }}
+                                                <small class="text-muted ms-1">(vence {{ item.fecha_vencimiento[5:] }})</small>
                                             </span>
                                         {% endfor %}
                                     </div>
                                 </td>
                             </tr>
-                            {% else %}
+                        {% else %}
                             <tr>
                                 <td colspan="5" class="text-center text-muted py-4">
-                                    No hay cuotas pendientes programadas. Importa tu Excel o agrega cuentas.
+                                    No hay apartados pendientes. Haz clic en "Nueva deuda" para comenzar.
                                 </td>
                             </tr>
                         {% endfor %}
@@ -111,37 +115,101 @@
             </div>
         </div>
 
-        <div class="tab-pane" id="tab-cuentas">
+        <div class="tab-pane" id="tab-prestamos">
             <div class="vet-tabla-wrap">
-                <table class="table table-vcenter vet-tabla" id="tablaCuentasFP">
+                <table class="table table-vcenter vet-tabla">
                     <thead>
                         <tr>
-                            <th>Cuenta / Institución</th>
-                            <th>Categoría</th>
-                            <th>Saldo Pendiente</th>
-                            <th>Cuota Ref.</th>
-                            <th>Corte / Vence</th>
+                            <th>Nombre</th>
+                            <th>Tipo</th>
+                            <th>Deuda Pendiente</th>
+                            <th>Frecuencia</th>
+                            <th>Pago</th>
+                            <th>Pagos</th>
+                            <th>Inicio / Reactivación</th>
                             <th>Estado</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for c in cuentas %}
+                        {% for c in cuentas_prestamos %}
                             <tr ondblclick='editarCuenta({{ c | tojson }})' class="cursor-pointer">
                                 <td class="fw-bold">{{ c.nombre }}</td>
-                                <td><span class="badge bg-blue-lt">{{ c.categoria }}</span></td>
+                                <td>{{ 'Convenio' if c.categoria == 'convenio' else 'Préstamo' }}</td>
                                 <td class="fw-bold">{{ c.saldo_pendiente | moneda }}</td>
+                                <td class="text-capitalize">{{ c.frecuencia }}</td>
                                 <td>{{ c.cuota_referencia | moneda }}</td>
-                                <td class="small text-muted">
-                                    {% if c.fecha_limite %}Vence: {{ c.fecha_limite }}
-                                    {% elif c.dia_vencimiento %}Corte {{ c.dia_corte }} / Vence {{ c.dia_vencimiento }}
-                                    {% else %}-{% endif %}
-                                </td>
+                                <td>{{ c.num_pagos }}</td>
+                                <td>{{ c.fecha_primer_pago or '-' }}</td>
                                 <td>
-                                    {% if c.estado == 'activa' %}<span class="badge bg-warning-lt">Activa</span>
-                                    {% elif c.estado == 'congelada' %}<span class="badge bg-azure-lt">Congelada</span>
-                                    {% else %}<span class="badge bg-success-lt">Liquidada</span>{% endif %}
+                                    {% if c.estado == 'congelada' %}<span class="badge bg-azure-lt">Congelada</span>
+                                    {% elif c.estado == 'liquidada' %}<span class="badge bg-success-lt">Liquidada</span>
+                                    {% else %}<span class="badge bg-warning-lt">Activa</span>{% endif %}
                                 </td>
                             </tr>
+                        {% else %}
+                            <tr><td colspan="8" class="text-center text-muted py-3">Sin préstamos ni convenios registrados.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="tab-pane" id="tab-tc">
+            <div class="vet-tabla-wrap">
+                <table class="table table-vcenter vet-tabla">
+                    <thead>
+                        <tr>
+                            <th>Tarjeta</th>
+                            <th>Fecha de Corte</th>
+                            <th>Vence</th>
+                            <th>Deuda Actual</th>
+                            <th>Pago Mínimo</th>
+                            <th>Apartado Semanal</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for c in cuentas_tc %}
+                            <tr ondblclick='editarCuenta({{ c | tojson }})' class="cursor-pointer">
+                                <td class="fw-bold">{{ c.nombre }}</td>
+                                <td>Día {{ c.dia_corte or '-' }}</td>
+                                <td>Día {{ c.dia_vencimiento or '-' }}</td>
+                                <td class="fw-bold">{{ c.saldo_pendiente | moneda }}</td>
+                                <td>{{ c.cuota_referencia | moneda }}</td>
+                                <td class="text-muted">{{ (c.cuota_referencia / 4) | moneda }} / sem</td>
+                                <td><span class="badge bg-warning-lt">{{ c.estado }}</span></td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="7" class="text-center text-muted py-3">Sin tarjetas registradas.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="tab-pane" id="tab-extras">
+            <div class="vet-tabla-wrap">
+                <table class="table table-vcenter vet-tabla">
+                    <thead>
+                        <tr>
+                            <th>Concepto / App</th>
+                            <th>Deuda</th>
+                            <th>Fecha de Pago</th>
+                            <th>Viernes de Apartado</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for c in cuentas_extras %}
+                            <tr ondblclick='editarCuenta({{ c | tojson }})' class="cursor-pointer">
+                                <td class="fw-bold">{{ c.nombre }}</td>
+                                <td class="fw-bold">{{ c.saldo_pendiente | moneda }}</td>
+                                <td>{{ c.fecha_primer_pago or '-' }}</td>
+                                <td class="text-muted">Viernes previo</td>
+                                <td><span class="badge bg-warning-lt">{{ c.estado }}</span></td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="5" class="text-center text-muted py-3">Sin pagos únicos registrados.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -149,70 +217,87 @@
         </div>
     </div>
 
-    {% call ui.modal("modalCuentaFP", "Detalle de Deuda") %}
+    {% call ui.modal("modalCuentaFP", "Registrar / Editar Deuda") %}
         <form id="formCuentaFP" onsubmit="guardarCuenta(event)">
             <input type="hidden" name="id" id="fp_id">
             <div class="row g-2">
-                <div class="col-md-7">
-                    <label class="form-label">Nombre / App / Tarjeta</label>
-                    <input type="text" class="form-control" name="nombre" id="fp_nombre" required>
-                </div>
                 <div class="col-md-5">
-                    <label class="form-label">Categoría</label>
-                    <select class="form-select" name="categoria" id="fp_categoria">
-                        <option value="prestamo">Préstamo Calendario</option>
-                        <option value="tarjeta">Tarjeta de Crédito</option>
-                        <option value="extra">Extra / Pago Único</option>
-                        <option value="congelada">Congelada / Convenio</option>
+                    <label class="form-label">Tipo de deuda</label>
+                    <select class="form-select" name="categoria" id="fp_categoria" onchange="actualizarCamposModal()">
+                        <option value="prestamo">Préstamo</option>
+                        <option value="convenio">Convenio (Saldo diferido)</option>
+                        <option value="tarjeta">Tarjeta de Crédito (TC)</option>
+                        <option value="pago_unico">Pago Único / Extra</option>
                     </select>
                 </div>
+                <div class="col-md-7">
+                    <label class="form-label">Nombre</label>
+                    <input type="text" class="form-control" name="nombre" id="fp_nombre" placeholder="Ej. Didi Préstamo, TC Stori, Tala" required>
+                </div>
+
                 <div class="col-md-6">
-                    <label class="form-label">Saldo Pendiente ($)</label>
+                    <label class="form-label">Deuda total ($)</label>
                     <input type="text" inputmode="decimal" class="form-control" name="saldo_pendiente" id="fp_saldo" required>
                 </div>
+
+                <div class="col-md-6 grupo-tc d-none">
+                    <label class="form-label">Pago mínimo ($)</label>
+                    <input type="text" inputmode="decimal" class="form-control" id="fp_minimo">
+                </div>
+                <div class="col-md-6 grupo-tc d-none">
+                    <label class="form-label">Fecha de corte (día del mes)</label>
+                    <input type="text" inputmode="numeric" class="form-control" name="dia_corte" id="fp_corte" placeholder="Ej. 27">
+                </div>
+                <div class="col-md-6 grupo-tc d-none">
+                    <label class="form-label">Vence (día del mes)</label>
+                    <input type="text" inputmode="numeric" class="form-control" name="dia_vencimiento" id="fp_vence" placeholder="Ej. 17">
+                </div>
+
+                <div class="col-md-6 grupo-prestamo">
+                    <label class="form-label">Tipo de pago</label>
+                    <select class="form-select" name="frecuencia" id="fp_frecuencia">
+                        <option value="semanal">Semanal</option>
+                        <option value="quincenal">Quincenal</option>
+                        <option value="mensual">Mensual</option>
+                    </select>
+                </div>
+                <div class="col-md-6 grupo-prestamo">
+                    <label class="form-label">Pago (cantidad por cuota $)</label>
+                    <input type="text" inputmode="decimal" class="form-control" id="fp_pago_cuota">
+                </div>
+                <div class="col-md-6 grupo-prestamo">
+                    <label class="form-label">Cantidad de pagos</label>
+                    <input type="text" inputmode="numeric" class="form-control" name="num_pagos" id="fp_num_pagos" value="1">
+                </div>
+
+                <div class="col-md-6 grupo-fecha">
+                    <label class="form-label" id="lbl_fecha_pago">Fecha de pago 1</label>
+                    <input type="date" class="form-control" name="fecha_primer_pago" id="fp_fecha_pago">
+                </div>
+
                 <div class="col-md-6">
-                    <label class="form-label">Cuota / Pago Mínimo ($)</label>
-                    <input type="text" inputmode="decimal" class="form-control" name="cuota_referencia" id="fp_cuota">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label">Día Corte</label>
-                    <input type="text" inputmode="numeric" class="form-control" name="dia_corte" id="fp_corte">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label">Día Vencimiento</label>
-                    <input type="text" inputmode="numeric" class="form-control" name="dia_vencimiento" id="fp_vence">
-                </div>
-                <div class="col-md-4">
                     <label class="form-label">Estado</label>
                     <select class="form-select" name="estado" id="fp_estado">
-                        <option value="activa">Activa</option>
-                        <option value="congelada">Congelada</option>
+                        <option value="activa">Activa (genera apartados)</option>
+                        <option value="congelada">Congelada (en espera)</option>
                         <option value="liquidada">Liquidada</option>
                     </select>
                 </div>
-                <div class="col-12">
-                    <label class="form-label">Fecha límite / Reactivación</label>
-                    <input type="date" class="form-control" name="fecha_limite" id="fp_fecha_limite">
-                </div>
-                <div class="col-12">
-                    <label class="form-label">Notas</label>
-                    <input type="text" class="form-control" name="notas" id="fp_notas">
-                </div>
             </div>
             <div class="mt-3 d-flex justify-content-end gap-2">
-                <button type="submit" class="btn btn-outline-primary btn-sm">Guardar</button>
+                <button type="submit" class="btn btn-outline-primary btn-sm">Guardar deuda</button>
             </div>
         </form>
     {% endcall %}
 
-    {% call ui.modal("modalAbonoFP", "Registrar Pago o Abono") %}
+    {% call ui.modal("modalAbonoFP", "Registrar Abono Directo") %}
         <form id="formAbonoFP" onsubmit="guardarAbono(event)">
             <div class="mb-2">
                 <label class="form-label">Cuenta</label>
                 <select class="form-select" name="cuenta_id" required>
-                {% for c in cuentas if c.estado != 'liquidada' %}
-                    <option value="{{ c.id }}">{{ c.nombre }} ({{ c.saldo_pendiente | moneda }})</option>
-                {% endfor %}
+                    {% for c in cuentas if c.estado != 'liquidada' %}
+                        <option value="{{ c.id }}">{{ c.nombre }} ({{ c.saldo_pendiente | moneda }})</option>
+                    {% endfor %}
                 </select>
             </div>
             <div class="row g-2">
@@ -221,7 +306,7 @@
                     <input type="text" inputmode="decimal" class="form-control" name="monto" required>
                 </div>
                 <div class="col-6">
-                    <label class="form-label">Cuotas semanales que cubre</label>
+                    <label class="form-label">Apartados semanales que cubre</label>
                     <input type="text" inputmode="numeric" class="form-control" name="cuotas_cubiertas" value="0">
                 </div>
             </div>
@@ -231,22 +316,7 @@
         </form>
     {% endcall %}
 
-    {% call ui.modal("modalImportarFP", "Importar Excel / CSV de Deudas") %}
-        <form id="formImportarFP" onsubmit="importarArchivoFP(event)">
-            <div class="mb-3">
-                <label class="form-label">Selecciona tu archivo (.xlsx o .csv)</label>
-                <input type="file" class="form-control" name="archivo" accept=".xlsx,.csv" required>
-                <div class="form-hint mt-1">
-                    Si subes el archivo <strong>.xlsx</strong> original, las celdas marcadas en rojo se importarán automáticamente como pagadas.
-                </div>
-            </div>
-            <div class="d-flex justify-content-end gap-2">
-                <button type="submit" class="btn btn-outline-primary btn-sm">Importar datos</button>
-            </div>
-        </form>
-    {% endcall %}
-
-    {% call ui.modal("modalConfigFP", "Configurar Presupuesto y Bono") %}
+    {% call ui.modal("modalConfigFP", "Presupuesto Semanal y Bono") %}
         <form id="formConfigFP" onsubmit="guardarConfigFP(event)">
             <div class="row g-2">
                 <div class="col-md-6">
@@ -268,7 +338,7 @@
                 </div>
             </div>
             <div class="mt-3 d-flex justify-content-end gap-2">
-                <button type="submit" class="btn btn-outline-primary btn-sm">Guardar cambios</button>
+                <button type="submit" class="btn btn-outline-primary btn-sm">Guardar</button>
             </div>
         </form>
     {% endcall %}
@@ -276,23 +346,40 @@
 
 {% block scripts %}
     <script>
+        function actualizarCamposModal() {
+            const cat = document.getElementById("fp_categoria").value;
+            const esTC = (cat === "tarjeta");
+            const esUnico = (cat === "pago_unico");
+            const esPrestamo = (cat === "prestamo" || cat === "convenio");
+
+            document.querySelectorAll(".grupo-tc").forEach(el => el.classList.toggle("d-none", !esTC));
+            document.querySelectorAll(".grupo-prestamo").forEach(el => el.classList.toggle("d-none", !esPrestamo));
+            document.querySelectorAll(".grupo-fecha").forEach(el => el.classList.toggle("d-none", esTC));
+
+            document.getElementById("lbl_fecha_pago").textContent = esUnico ? "Fecha de pago" : "Fecha de pago 1";
+        }
+
         function abrirModalCuenta() {
             document.getElementById("formCuentaFP").reset();
             document.getElementById("fp_id").value = "";
+            actualizarCamposModal();
             VetUI.abrirModal("modalCuentaFP");
         }
 
         function editarCuenta(c) {
             document.getElementById("fp_id").value = c.id;
-            document.getElementById("fp_nombre").value = c.nombre;
             document.getElementById("fp_categoria").value = c.categoria;
+            document.getElementById("fp_nombre").value = c.nombre;
             document.getElementById("fp_saldo").value = c.saldo_pendiente;
-            document.getElementById("fp_cuota").value = c.cuota_referencia;
+            document.getElementById("fp_minimo").value = c.cuota_referencia || "";
+            document.getElementById("fp_pago_cuota").value = c.cuota_referencia || "";
             document.getElementById("fp_corte").value = c.dia_corte || "";
             document.getElementById("fp_vence").value = c.dia_vencimiento || "";
+            document.getElementById("fp_frecuencia").value = c.frecuencia || "semanal";
+            document.getElementById("fp_num_pagos").value = c.num_pagos || 1;
+            document.getElementById("fp_fecha_pago").value = c.fecha_primer_pago || "";
             document.getElementById("fp_estado").value = c.estado;
-            document.getElementById("fp_fecha_limite").value = c.fecha_limite || "";
-            document.getElementById("fp_notas").value = c.notas || "";
+            actualizarCamposModal();
             VetUI.abrirModal("modalCuentaFP");
         }
 
@@ -304,10 +391,15 @@
         async function guardarCuenta(e) {
             e.preventDefault();
             const btn = e.target.querySelector("button[type='submit']");
-            const data = Object.fromEntries(new FormData(e.target).entries());
+            const fd = new FormData(e.target);
+            const data = Object.fromEntries(fd.entries());
+            data.cuota_referencia = (data.categoria === "tarjeta")
+                ? document.getElementById("fp_minimo").value
+                : document.getElementById("fp_pago_cuota").value;
+
             const res = await VetUI.api("/finanzas_personales/cuentas", { method: "POST", body: JSON.stringify(data) }, btn);
             if (res.ok) {
-                VetUI.toast("Cuenta guardada correctamente", "success");
+                VetUI.toast("Deuda guardada y apartados calculados", "success");
                 location.reload();
             }
         }
@@ -326,18 +418,7 @@
         async function toggleCuota(id) {
             const res = await VetUI.api(`/finanzas_personales/cuotas/${id}/toggle`, { method: "POST" });
             if (res.ok) {
-                VetUI.toast("Cuota actualizada", "success");
-                location.reload();
-            }
-        }
-
-        async function importarArchivoFP(e) {
-            e.preventDefault();
-            const btn = e.target.querySelector("button[type='submit']");
-            const fd = new FormData(e.target);
-            const res = await VetUI.api("/finanzas_personales/importar", { method: "POST", body: fd }, btn);
-            if (res.ok) {
-                VetUI.toast(`Importadas ${res.cuotas_importadas} cuotas correctamente`, "success");
+                VetUI.toast("Apartado actualizado", "success");
                 location.reload();
             }
         }
@@ -348,7 +429,7 @@
             const data = Object.fromEntries(new FormData(e.target).entries());
             const res = await VetUI.api("/finanzas_personales/config", { method: "POST", body: JSON.stringify(data) }, btn);
             if (res.ok) {
-                VetUI.toast("Configuración actualizada", "success");
+                VetUI.toast("Presupuesto actualizado", "success");
                 location.reload();
             }
         }

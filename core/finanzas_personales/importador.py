@@ -4,6 +4,7 @@ from datetime import date, datetime
 import openpyxl
 from shared.db import get_conn
 
+
 def _a_float(val) -> float:
     if val is None:
         return 0.0
@@ -15,14 +16,27 @@ def _a_float(val) -> float:
     except ValueError:
         return 0.0
 
+
+def _normalizar_fecha(val) -> str:
+    if isinstance(val, (date, datetime)):
+        return val.strftime("%Y-%m-%d")
+    s = str(val or "").strip()
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return s[:10]
+    for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(s[:10], fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return ""
+
+
 def _es_celda_roja(cell) -> bool:
-    """Detecta si una celda en Excel tiene relleno rojo/rosado (marcada como pagada)."""
     fill = getattr(cell, "fill", None)
     if not fill or not fill.fill_type or fill.fill_type == "none":
         return False
-    fg = getattr(fill, "fgColor", None)
+    fg = getattr(cell, "fgColor", None)
     rgb = str(getattr(fg, "rgb", "") or "").upper()
-    # Tonos rojizos típicos de Excel (FF0000, FFC7CE, EA4335, etc.)
     if len(rgb) >= 6:
         hex6 = rgb[-6:]
         try:
@@ -33,8 +47,8 @@ def _es_celda_roja(cell) -> bool:
             pass
     return False
 
-def _leer_filas_y_colores(contenido: bytes, nombre_archivo: str):
-    """Devuelve (matriz_valores, matriz_rojos) desde .xlsx o .csv."""
+
+def _cargar_matriz(contenido: bytes, nombre_archivo: str):
     if nombre_archivo.lower().endswith(".xlsx"):
         wb = openpyxl.load_workbook(io.BytesIO(contenido), data_only=True)
         ws = wb.active
@@ -49,60 +63,189 @@ def _leer_filas_y_colores(contenido: bytes, nombre_archivo: str):
         rojos = [[False] * len(fila) for fila in lector]
         return lector, rojos
 
-def importar_hoja_deudas(contenido: bytes, nombre_archivo: str) -> dict:
-    filas, rojos = _leer_filas_y_colores(contenido, nombre_archivo)
-    if len(filas) < 22:
-        raise ValueError("El archivo no tiene el formato esperado de tu hoja de control.")
 
-    # 1. Tarjetas de crédito (Columna D = índice 3)
-    tarjetas = [
-        ("TC Stori", 27, 17, _a_float(filas[2][5] if len(filas[2]) > 5 else 0)),
-        ("TC Nu", 12, 22, _a_float(filas[7][5] if len(filas[7]) > 5 else 0)),
-        ("TC Didi", 12, 28, _a_float(filas[12][5] if len(filas[12]) > 5 else 0)),
-        ("TC Klar", 1, 11, _a_float(filas[17][5] if len(filas[17]) > 5 else 0)),
-    ]
+def _extraer_tabla_resumen_izquierda(filas):
+    """Lee la mini-tabla superior izquierda (Préstamos, Créditos, Caja, Baalak W)."""
+    baalak = 0.0
+    for r in range(min(15, len(filas))):
+        fila = filas[r]
+        if len(fila) >= 2:
+            etiqueta = str(fila[0] or "").strip().lower()
+            if etiqueta == "baalak w":
+                baalak = _a_float(fila[1])
+    return baalak
 
-    # 2. Extras (Filas 1 a 4, columnas H, I, J = índices 7, 8, 9)
+
+def _extraer_tablas_tarjetas(filas):
+    """Detecta cada mini-tabla vertical que empieza con 'TC '."""
+    tarjetas = []
+    for r in range(min(25, len(filas))):
+        for c in range(len(filas[r])):
+            txt = str(filas[r][c] or "").strip()
+            if txt.upper().startswith("TC "):
+                corte, vence, deuda = None, None, 0.0
+                # Leer exclusivamente las siguientes 4 filas dentro del ancho de esta mini-tabla (c..c+4)
+                for dr in range(1, 5):
+                    if r + dr >= len(filas):
+                        break
+                    sub = filas[r + dr]
+                    for dc in range(c, min(c + 5, len(sub))):
+                        celda = str(sub[dc] or "").strip().lower()
+                        if celda.startswith("fecha de corte"):
+                            digitos = "".join(ch for ch in celda if ch.isdigit())
+                            if digitos:
+                                corte = int(digitos)
+                        elif celda.startswith("vence"):
+                            digitos = "".join(ch for ch in celda if ch.isdigit())
+                            if digitos:
+                                vence = int(digitos)
+                        elif "deuda pendiente" in celda:
+                            for vc in range(dc + 1, min(dc + 4, len(sub))):
+                                val = _a_float(sub[vc])
+                                if val > 0:
+                                    deuda = val
+                                    break
+                tarjetas.append({
+                    "nombre": txt,
+                    "dia_corte": corte,
+                    "dia_vencimiento": vence,
+                    "saldo": deuda,
+                })
+    return tarjetas
+
+
+def _extraer_tabla_extras(filas):
+    """Detecta la tabla con encabezado 'Extras' y lee solo sus filas hasta 'Total'."""
     extras = []
-    for r in range(1, 5):
-        if len(filas[r]) > 9 and filas[r][8]:
-            f_raw = filas[r][7]
-            fecha_iso = f_raw.strftime("%Y-%m-%d") if isinstance(f_raw, (date, datetime)) else str(f_raw).strip()
-            extras.append((str(filas[r][8]).strip(), _a_float(filas[r][9]), fecha_iso))
+    for r in range(min(15, len(filas))):
+        for c in range(len(filas[r])):
+            if str(filas[r][c] or "").strip().lower() == "extras":
+                for dr in range(r + 1, min(r + 15, len(filas))):
+                    sub = filas[dr]
+                    if c + 2 >= len(sub):
+                        continue
+                    fecha = _normalizar_fecha(sub[c])
+                    concepto = str(sub[c + 1] or "").strip()
+                    monto = _a_float(sub[c + 2])
+                    if concepto.lower() == "total":
+                        return extras
+                    if fecha and concepto and monto > 0:
+                        extras.append({
+                            "nombre": concepto,
+                            "fecha_limite": fecha,
+                            "saldo": monto,
+                        })
+                return extras
+    return extras
 
-    # 3. Baalak W (Fila 3, col B = índice 1)
-    saldo_baalak = _a_float(filas[3][1] if len(filas[3]) > 1 else 0)
 
-    # 4. Bloques de préstamos semanales en fila 20 (índice 19)
-    # Columnas: Didi préstamo (3), Didi crédito (7), CredMex (11), MercadoPago (15), Stori (19), Nelo (23), Nu (27)
-    bloques_cols = [3, 7, 11, 15, 19, 23, 27]
-    fila_nombres = filas[19]
-    fila_cuotas = filas[20]
-    fila_saldos = filas[21]
+def _extraer_tablas_prestamos(filas, rojos):
+    """
+    Detecta cada tabla vertical con encabezado exacto: [Fecha | Pago | Restan].
+    Lee el título 3 filas arriba en esa misma columna y extrae sus filas hasta que acabe la tabla.
+    """
+    prestamos = []
+    fila_header = None
+    cols_fecha = []
+
+    for r in range(len(filas)):
+        row_norm = [str(x or "").strip().lower() for x in filas[r]]
+        encontradas = []
+        for c in range(len(row_norm) - 2):
+            if row_norm[c] == "fecha" and row_norm[c + 1] == "pago" and row_norm[c + 2] == "restan":
+                encontradas.append(c)
+        if len(encontradas) >= 2:
+            fila_header = r
+            cols_fecha = encontradas
+            break
+
+    if fila_header is None:
+        raise ValueError("No se encontraron tablas con columnas 'Fecha | Pago | Restan'.")
+
+    for col in cols_fecha:
+        # El nombre del préstamo está 3 filas arriba (o la primera celda no vacía entre fila_header-3 y fila_header-1)
+        nombre = ""
+        for up in (3, 4, 2):
+            if fila_header - up >= 0 and col < len(filas[fila_header - up]):
+                cand = str(filas[fila_header - up][col] or "").strip()
+                if cand and "aprox" not in cand.lower() and "pendiente" not in cand.lower():
+                    nombre = cand
+                    break
+        if not nombre:
+            nombre = f"Préstamo Col {col + 1}"
+
+        # Cuota aprox (2 filas arriba) y Deuda pendiente (1 fila arriba)
+        cuota_ref = 0.0
+        saldo_pend = 0.0
+        for up in (1, 2):
+            if fila_header - up >= 0:
+                sub = filas[fila_header - up]
+                lbl = str(sub[col] if col < len(sub) else "").lower()
+                val = 0.0
+                for vc in range(col + 1, min(col + 3, len(sub))):
+                    if _a_float(sub[vc]) > 0:
+                        val = _a_float(sub[vc])
+                        break
+                if "aprox" in lbl:
+                    cuota_ref = val
+                elif "pendiente" in lbl:
+                    saldo_pend = val
+
+        # Extraer filas de esta tabla aislada (col = Fecha, col+1 = Pago)
+        cuotas = []
+        for r in range(fila_header + 1, len(filas)):
+            sub = filas[r]
+            if col + 1 >= len(sub):
+                continue
+            fecha_iso = _normalizar_fecha(sub[col])
+            monto = _a_float(sub[col + 1])
+            if not fecha_iso:
+                continue
+            if monto > 0:
+                pagado = 1 if (rojos[r][col] or rojos[r][col + 1]) else 0
+                cuotas.append({
+                    "fecha": fecha_iso,
+                    "monto": monto,
+                    "pagado": pagado,
+                })
+
+        prestamos.append({
+            "nombre": nombre,
+            "cuota_ref": cuota_ref,
+            "saldo_pend": saldo_pend,
+            "cuotas": cuotas,
+        })
+
+    return prestamos
+
+
+def importar_hoja_deudas(contenido: bytes, nombre_archivo: str) -> dict:
+    filas, rojos = _cargar_matriz(contenido, nombre_archivo)
+
+    saldo_baalak = _extraer_tabla_resumen_izquierda(filas)
+    tarjetas = _extraer_tablas_tarjetas(filas)
+    extras = _extraer_tabla_extras(filas)
+    prestamos = _extraer_tablas_prestamos(filas, rojos)
 
     with get_conn() as conn:
-        # Limpiar carga previa para evitar duplicados al reimportar
         conn.execute("DELETE FROM fp_cuotas")
         conn.execute("DELETE FROM fp_cuentas")
 
-        # Insertar Tarjetas
-        for nombre, corte, vence, saldo in tarjetas:
-            estado = "activa" if saldo > 0 else "liquidada"
+        for t in tarjetas:
+            estado = "activa" if t["saldo"] > 0 else "liquidada"
             conn.execute("""
                 INSERT INTO fp_cuentas (nombre, categoria, saldo_inicial, saldo_pendiente, cuota_referencia,
                                         frecuencia, dia_corte, dia_vencimiento, estado)
                 VALUES (?, 'tarjeta', ?, ?, 0, 'mensual', ?, ?, ?)
-            """, (nombre, saldo, saldo, corte, vence, estado))
+            """, (t["nombre"], t["saldo"], t["saldo"], t["dia_corte"], t["dia_vencimiento"], estado))
 
-        # Insertar Extras
-        for nombre, saldo, fecha_lim in extras:
+        for ex in extras:
             conn.execute("""
                 INSERT INTO fp_cuentas (nombre, categoria, saldo_inicial, saldo_pendiente, cuota_referencia,
                                         frecuencia, fecha_limite, estado)
                 VALUES (?, 'extra', ?, ?, ?, 'unico', ?, 'activa')
-            """, (nombre, saldo, saldo, saldo, fecha_lim))
+            """, (ex["nombre"], ex["saldo"], ex["saldo"], ex["saldo"], ex["fecha_limite"]))
 
-        # Insertar Baalak W congelada hasta junio 2027
         if saldo_baalak > 0:
             conn.execute("""
                 INSERT INTO fp_cuentas (nombre, categoria, saldo_inicial, saldo_pendiente, cuota_referencia,
@@ -110,40 +253,31 @@ def importar_hoja_deudas(contenido: bytes, nombre_archivo: str) -> dict:
                 VALUES ('Baalak W', 'congelada', ?, ?, 0, 'semanal', '2027-06-01', 'congelada', 'Convenio laboral congelado hasta junio')
             """, (saldo_baalak, saldo_baalak))
 
-        # Insertar Préstamos del calendario y sus filas desde fila 23 (índice 22)
         total_cuotas = 0
-        for col in bloques_cols:
-            if col >= len(fila_nombres) or not fila_nombres[col]:
-                continue
-            nombre = str(fila_nombres[col]).strip()
-            cuota_ref = _a_float(fila_cuotas[col + 2]) if col + 2 < len(fila_cuotas) else 0.0
-            saldo_pend = _a_float(fila_saldos[col + 2]) if col + 2 < len(fila_saldos) else 0.0
+        hoy_iso = date.today().isoformat()
 
+        for p in prestamos:
+            saldo = p["saldo_pend"]
             cur = conn.execute("""
                 INSERT INTO fp_cuentas (nombre, categoria, saldo_inicial, saldo_pendiente, cuota_referencia,
                                         frecuencia, estado)
                 VALUES (?, 'prestamo', ?, ?, ?, 'semanal', 'activa')
-            """, (nombre, saldo_pend, saldo_pend, cuota_ref))
+            """, (p["nombre"], saldo, saldo, p["cuota_ref"]))
             cuenta_id = cur.lastrowid
 
-            for r_idx in range(22, len(filas)):
-                fila = filas[r_idx]
-                if col + 1 >= len(fila):
-                    continue
-                f_val = fila[col]
-                m_val = _a_float(fila[col + 1])
-                if not f_val or m_val <= 0:
-                    continue
-
-                fecha_iso = f_val.strftime("%Y-%m-%d") if isinstance(f_val, (date, datetime)) else str(f_val).strip()[:10]
-                ya_pagado = 1 if (rojos[r_idx][col] or rojos[r_idx][col + 1]) else 0
-
+            for q in p["cuotas"]:
                 conn.execute("""
                     INSERT INTO fp_cuotas (cuenta_id, fecha_programada, monto, pagado, fecha_pago)
                     VALUES (?, ?, ?, ?, ?)
-                """, (cuenta_id, fecha_iso, m_val, ya_pagado, date.today().isoformat() if ya_pagado else None))
+                """, (cuenta_id, q["fecha"], q["monto"], q["pagado"], hoy_iso if q["pagado"] else None))
                 total_cuotas += 1
 
         conn.commit()
 
-    return {"ok": True, "cuotas_importadas": total_cuotas}
+    return {
+        "ok": True,
+        "cuotas_importadas": total_cuotas,
+        "prestamos_detectados": len(prestamos),
+        "tarjetas_detectadas": len(tarjetas),
+        "extras_detectados": len(extras),
+    }
