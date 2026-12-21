@@ -2,7 +2,7 @@
 {% import "components/ui.html" as ui %}
 
 {% block content %}
-    {{ ui.header("Finanzas Personales", "Control de deudas y apartado semanal", "ti-wallet") }}
+    {{ ui.header("Finanzas Personales", "Control de deudas y apartado semanal", "") }}
 
     <div class="vet-toolbar mb-3">
         <div class="d-flex gap-2 flex-wrap">
@@ -61,6 +61,11 @@
         </li>
         <li class="nav-item">
             <a class="nav-link py-1 px-3 small" data-bs-toggle="tab" href="#tab-extras">Extras / Pago Único ({{ cuentas_extras|length }})</a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link py-1 px-3 small" data-bs-toggle="tab" href="#tab-pagados">
+                Pagos Realizados ({{ pagados|length }})
+            </a>
         </li>
     </ul>
 
@@ -210,6 +215,43 @@
                             </tr>
                         {% else %}
                             <tr><td colspan="5" class="text-center text-muted py-3">Sin pagos únicos registrados.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="tab-pane" id="tab-pagados">
+            <div class="vet-tabla-wrap">
+                <table class="table table-vcenter vet-tabla">
+                    <thead>
+                        <tr>
+                            <th>Fecha de Pago</th>
+                            <th>Cuenta / Deuda</th>
+                            <th>Pago #</th>
+                            <th>Viernes Programado</th>
+                            <th>Monto</th>
+                            <th>Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in pagados %}
+                            <tr ondblclick="toggleCuota({{ p.id }})" class="cursor-pointer" title="Doble clic para deshacer pago">
+                                <td>{{ p.fecha_pago or '-' }}</td>
+                                <td class="fw-bold">{{ p.cuenta_nombre }}</td>
+                                <td>#{{ p.num_pago }}</td>
+                                <td class="text-muted">{{ p.fecha_apartado }}</td>
+                                <td class="fw-bold text-success">{{ p.monto | moneda }}</td>
+                                <td>
+                                    <button type="button" class="btn btn-outline-warning btn-sm" onclick="toggleCuota({{ p.id }})">
+                                        <i class="ti ti-arrow-back-up me-1"></i>Deshacer
+                                    </button>
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr>
+                                <td colspan="6" class="text-center text-muted py-3">Aún no hay pagos marcados en el historial.</td>
+                            </tr>
                         {% endfor %}
                     </tbody>
                 </table>

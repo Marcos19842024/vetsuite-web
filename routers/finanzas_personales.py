@@ -132,6 +132,18 @@ async def vista_finanzas_personales(request: Request):
             """).fetchall()
         ]
 
+        pagados = [
+            dict(q)
+            for q in conn.execute("""
+                SELECT q.*, COALESCE(c.nombre, 'Cuenta eliminada') AS cuenta_nombre, c.categoria
+                FROM fp_cuotas q
+                LEFT JOIN fp_cuentas c ON c.id = q.cuenta_id
+                WHERE q.pagado = 1
+                ORDER BY q.id DESC
+                LIMIT 100
+            """).fetchall()
+        ]
+
     # Totales por categoría para las 4 tarjetas KPI superiores
     total_activa = sum(c["saldo_pendiente"] for c in cuentas if c["estado"] == "activa")
     total_tc = sum(c["saldo_pendiente"] for c in cuentas if c["estado"] == "activa" and c["categoria"] == "tarjeta")
@@ -177,59 +189,77 @@ async def vista_finanzas_personales(request: Request):
             "total_extras": total_extras,
             "total_prestamos": total_prestamos,
         },
+        "pagados": pagados,
     })
 
 
+def _num(val, default=0.0) -> float:
+    if val is None:
+        return default
+    s = str(val).replace("$", "").replace(",", "").strip()
+    return float(s) if s else default
+
 @router.post("/cuentas")
 async def guardar_cuenta(request: Request):
-    data = await request.json()
-    cuenta_id = data.get("id")
-    nombre = (data.get("nombre") or "").strip()
-    if not nombre:
-        return JSONResponse({"ok": False, "error": "El nombre es obligatorio"}, status_code=400)
+    try:
+        data = await request.json()
+        cuenta_id = data.get("id")
+        nombre = (data.get("nombre") or "").strip()
+        if not nombre:
+            return JSONResponse({"ok": False, "error": "El nombre es obligatorio"}, status_code=400)
 
-    categoria = data.get("categoria", "prestamo")
-    saldo = float(data.get("saldo_pendiente") or 0)
-    cuota = float(data.get("cuota_referencia") or 0)
-    frecuencia = data.get("frecuencia") or ("unico" if categoria == "pago_unico" else "mensual" if categoria == "tarjeta" else "semanal")
-    num_pagos = int(data.get("num_pagos") or 1)
-    dia_corte = int(data["dia_corte"]) if data.get("dia_corte") else None
-    dia_vencimiento = int(data["dia_vencimiento"]) if data.get("dia_vencimiento") else None
-    fecha_primer_pago = data.get("fecha_primer_pago") or None
-    estado = data.get("estado", "activa")
-    notas = (data.get("notas") or "").strip()
+        categoria = data.get("categoria", "prestamo")
+        saldo = _num(data.get("saldo_pendiente"), 0.0)
+        cuota = _num(data.get("cuota_referencia"), 0.0)
+        frecuencia = data.get("frecuencia") or (
+            "unico" if categoria == "pago_unico" else "mensual" if categoria == "tarjeta" else "semanal"
+        )
+        num_pagos = int(_num(data.get("num_pagos"), 1)) or 1
+        dia_corte = int(_num(data.get("dia_corte"), 0)) or None
+        dia_vencimiento = int(_num(data.get("dia_vencimiento"), 0)) or None
+        fecha_primer_pago = (data.get("fecha_primer_pago") or "").strip() or None
+        estado = data.get("estado", "activa")
+        notas = (data.get("notas") or "").strip()
 
-    with get_conn() as conn:
-        if cuenta_id:
-            conn.execute("""
-                UPDATE fp_cuentas
-                SET nombre=?, categoria=?, saldo_pendiente=?, cuota_referencia=?,
-                    frecuencia=?, num_pagos=?, dia_corte=?, dia_vencimiento=?,
-                    fecha_primer_pago=?, estado=?, notas=?
-                WHERE id=?
-            """, (nombre, categoria, saldo, cuota, frecuencia, num_pagos, dia_corte, dia_vencimiento, fecha_primer_pago, estado, notas, cuenta_id))
-            conn.execute("DELETE FROM fp_cuotas WHERE cuenta_id = ? AND pagado = 0", (cuenta_id,))
-        else:
-            cur = conn.execute("""
-                INSERT INTO fp_cuentas (
-                    nombre, categoria, saldo_inicial, saldo_pendiente, cuota_referencia,
-                    frecuencia, num_pagos, dia_corte, dia_vencimiento, fecha_primer_pago, estado, notas
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (nombre, categoria, saldo, saldo, cuota, frecuencia, num_pagos, dia_corte, dia_vencimiento, fecha_primer_pago, estado, notas))
-            cuenta_id = cur.lastrowid
+        with get_conn() as conn:
+            if cuenta_id:
+                conn.execute("""
+                    UPDATE fp_cuentas
+                    SET nombre=?, categoria=?, saldo_pendiente=?, cuota_referencia=?,
+                        frecuencia=?, num_pagos=?, dia_corte=?, dia_vencimiento=?,
+                        fecha_primer_pago=?, estado=?, notas=?
+                    WHERE id=?
+                """, (
+                    nombre, categoria, saldo, cuota, frecuencia, num_pagos,
+                    dia_corte, dia_vencimiento, fecha_primer_pago, estado, notas, int(cuenta_id)
+                ))
+                conn.execute("DELETE FROM fp_cuotas WHERE cuenta_id = ? AND pagado = 0", (int(cuenta_id),))
+            else:
+                cur = conn.execute("""
+                    INSERT INTO fp_cuentas (
+                        nombre, categoria, saldo_inicial, saldo_pendiente, cuota_referencia,
+                        frecuencia, num_pagos, dia_corte, dia_vencimiento, fecha_primer_pago, estado, notas
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    nombre, categoria, saldo, saldo, cuota, frecuencia, num_pagos,
+                    dia_corte, dia_vencimiento, fecha_primer_pago, estado, notas
+                ))
+                cuenta_id = cur.lastrowid
 
             if estado == "activa":
                 programacion = _generar_calendario_apartados(
-                categoria, saldo, cuota, frecuencia, num_pagos, fecha_primer_pago, dia_vencimiento # type: ignore
-            )
-            for num_p, f_vence, f_apart, mto in programacion: # type: ignore
-                conn.execute("""
-                    INSERT INTO fp_cuotas (cuenta_id, num_pago, fecha_vencimiento, fecha_apartado, monto, pagado)
-                    VALUES (?, ?, ?, ?, ?, 0)
-                """, (cuenta_id, num_p, f_vence, f_apart, mto))
+                    categoria, saldo, cuota, frecuencia, num_pagos, fecha_primer_pago, dia_vencimiento # type: ignore
+                )
+                for num_p, f_vence, f_apart, mto in programacion:
+                    conn.execute("""
+                        INSERT INTO fp_cuotas (cuenta_id, num_pago, fecha_vencimiento, fecha_apartado, monto, pagado)
+                        VALUES (?, ?, ?, ?, ?, 0)
+                    """, (cuenta_id, num_p, f_vence, f_apart, mto))
 
-        conn.commit()
-    return {"ok": True}
+            conn.commit()
+        return {"ok": True}
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
 
 @router.post("/cuotas/{cuota_id}/toggle")
