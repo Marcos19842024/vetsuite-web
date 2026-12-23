@@ -331,10 +331,6 @@ def init_db() -> None:
                 FOREIGN KEY (empleado_id) REFERENCES rh_empleados(id) ON DELETE CASCADE
             );
 
-            cols_emp = [r["name"] for r in conn.execute("PRAGMA table_info(rh_empleados)").fetchall()]
-                if "nombre_corto" not in cols_emp:
-                conn.execute("ALTER TABLE rh_empleados ADD COLUMN nombre_corto TEXT NOT NULL DEFAULT ''")
-
             CREATE TABLE IF NOT EXISTS fp_config (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 presupuesto_semanal REAL NOT NULL DEFAULT 2205.0,
@@ -401,6 +397,10 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_inv_prod_sucursal
                 ON inv_ventas_crudas(producto, sucursal, fecha);
         """)
+
+        cols_emp = [r["name"] for r in conn.execute("PRAGMA table_info(rh_empleados)").fetchall()]
+        if "nombre_corto" not in cols_emp:
+            conn.execute("ALTER TABLE rh_empleados ADD COLUMN nombre_corto TEXT NOT NULL DEFAULT ''")
 
         migraciones = [
             ("ingresos", "datos_json", "TEXT"),
