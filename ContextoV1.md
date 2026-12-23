@@ -79,6 +79,11 @@ vetsuite_web/
 │   ├── costos_servicios/
 │   │   └──  calculos.py                 # Cálculo editable de costos operativos y tarifas sugeridas para Transporte y Estética
 │   │
+│   ├── inventarios/
+│   │   ├── parser_ventas.py             # Lee el Excel crudo diario de QVET (deduplica líneas ya importadas)
+│   │   ├── analisis_demanda.py          # Detecta recurrencia por cliente, ciclo de días y punto de reorden
+│   │   └── excel_pedido.py              # Exporta la orden de compra sugerida para proveedor (15 o 30 días)
+│   │
 │   ├── cuentas_por_cobrar/
 │   │   ├── bitacora.py                  # Seguimiento de llamadas, promesas y verificación QVET
 │   │   ├── calculos.py                  # Antigüedad en días, semáforo y normalización
@@ -135,6 +140,7 @@ vetsuite_web/
 │   ├── jobs_state.json                  # Seguimiento en vivo de descarga Gmail y SAT
 │   ├── proveedores_sucursal.json        # Mapeo RFC -> sucursal para egresos
 │   ├── recordatorios_config.json        # Sucursal activa y datos de clínicas
+│   ├── inventarios_config.json          # Ventana de recurrencia (días), % stock seguridad y proveedores por marca
 │   └── servicios_externos.json          # Conceptos y tipos de pago
 │
 ├── routers/                             # Endpoints HTTP (HTML y JSON API)
@@ -149,6 +155,7 @@ vetsuite_web/
 │   ├── rechazados.py                    # Facturas rechazadas o duplicadas
 │   ├── recordatorios.py                 # Citas, vacunas, convenios, libres y plantillas WA
 │   ├── servicios_externos.py            # Registro y cierre semanal de servicios externos
+│   ├── inventarios.py                   # Endpoints HTML, importación Excel, configuración y API JSON
 │   └── uploads.py                       # Visor seguro de PDFs y XMLs almacenados
 │
 ├── sat/
@@ -209,6 +216,7 @@ vetsuite_web/
 │   ├── rechazados.html
 │   ├── reclasificar.html
 │   ├── recordatorios.html
+│   ├── inventarios.html                 # Vista con 3 pestañas, toolbar estándar y modal de detalle por doble clic
 │   └── servicios_externos.html
 │
 ├── uploads/                             # Almacenamiento local de documentos (ignorado en Git)

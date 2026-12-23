@@ -9,7 +9,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
-from reportlab.platypus import HRFlowable, Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import HRFlowable, Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle, KeepTogether
 
 PLANTILLAS_TEXTO = {
     "Llamada de Atención": (
@@ -134,13 +134,17 @@ def generar_pdf_borrador_rh(
     st_emp = ParagraphStyle("EmpH", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=13, textColor=colors.HexColor("#1e293b"), spaceAfter=1)
     st_sub = ParagraphStyle("EmpSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, textColor=colors.HexColor("#64748b"), spaceAfter=6)
     st_tit = ParagraphStyle("DocTit", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=12, alignment=1, textColor=colors.HexColor("#0f172a"), spaceBefore=6, spaceAfter=8)
-    st_cuerpo = ParagraphStyle("DocCuerpo", parent=styles["Normal"], fontName="Helvetica", fontSize=10, leading=14.5, alignment=4, spaceAfter=8)
+    st_cuerpo = ParagraphStyle("DocCuerpo", parent=styles["Normal"], fontName="Helvetica", fontSize=10, leading=14.5, alignment=4, spaceAfter=8, allowSplitting=0,)
     st_firma = ParagraphStyle("DocFirma", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9, alignment=1, leading=12)
     st_firma_sub = ParagraphStyle("DocFirmaSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8, alignment=1, textColor=colors.HexColor("#475569"))
 
     fecha_actual = datetime.now().strftime("%d/%m/%Y")
 
-    logo_path = Path(__file__).resolve().parents[2] / "static" / "Logo.jpg"
+    logo_path = Path(__file__).resolve().parents[2] / "static" / "logo.png"
+    ...
+    if logo_path.exists():
+        img_logo = Image(str(logo_path), width=2.0 * cm, height=2.0 * cm, kind="proportional", mask="auto")
+
     texto_header = Paragraph(
         "<b>CLÍNICA VETERINARIA BAALAK · PRADO</b><br/>"
         "<font size=8.5 color='#64748b'>Departamento de Recursos Humanos · San Francisco de Campeche, Campeche</font>",
@@ -206,8 +210,11 @@ def generar_pdf_borrador_rh(
     elementos.append(Spacer(1, 0.9 * cm))
 
     if es_comunicado:
-        elementos.append(Paragraph("_________________________________________", st_firma))
-        elementos.append(Paragraph("Departamento de Recursos Humanos / Administración", st_firma))
+        elementos.append(KeepTogether([
+            Spacer(1, 0.9 * cm),
+            Paragraph("_________________________________________", st_firma),
+            Paragraph("Departamento de Recursos Humanos / Administración", st_firma),
+        ]))
         elementos.append(Spacer(1, 0.6 * cm))
 
         activos = empleados_activos or []
@@ -319,7 +326,11 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
     st_celda = ParagraphStyle("CeldaWrap", parent=styles["Normal"], fontName="Helvetica", fontSize=7.8, leading=9.5)
     st_sec = ParagraphStyle("SecEmp", parent=styles["Heading4"], fontName="Helvetica-Bold", fontSize=9.5, textColor=colors.HexColor("#0f172a"), spaceBefore=8, spaceAfter=3)
 
-    logo_path = Path(__file__).resolve().parents[2] / "static" / "Logo.jpg"
+    logo_path = Path(__file__).resolve().parents[2] / "static" / "logo.png"
+    ...
+    if logo_path.exists():
+        img_logo = Image(str(logo_path), width=2.0 * cm, height=2.0 * cm, kind="proportional", mask="auto")
+
     if vista == "roles":
         subtitulo_rep = "Rol de Trabajo"
     elif vista == "vacaciones":
@@ -361,18 +372,26 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
             elementos.append(Paragraph(f"<b>{escape(sec.upper())}</b>", styles["Heading4"]))
             rows = [["Puesto"] + th_dias]
             for puesto in lista_puestos:
-                clave_busq = f"{sec}::{puesto}".lower()
+                clv_base = f"{sec}::{puesto}".lower()
+                clv_m = f"{clv_base}::m"
+                clv_v = f"{clv_base}::v"
                 fila = [puesto]
                 for d in dias_sem:
-                    nombres = []
+                    lineas_celda = []
                     for f in data.get("filas_roles") or []:
                         cel = next((c for c in f.get("celdas") or [] if c["fecha"] == d), None)
-                        if cel and (cel.get("turno") or "").strip().lower() == clave_busq:
-                            nombres.append(f["nombre"])
-                    fila.append("\n".join(nombres) if nombres else "—")
+                        if not cel:
+                            continue
+                        alias = f.get("nombre_corto") or f["nombre"].split()[0]
+                        turnos_cel = [t.strip().lower() for t in (cel.get("turno") or "").split("|")]
+                        if clv_m in turnos_cel or clv_base in turnos_cel:
+                            lineas_celda.append(f"M: {alias}")
+                        if clv_v in turnos_cel:
+                            lineas_celda.append(f"V: {alias}")
+                    fila.append("\n".join(lineas_celda) if lineas_celda else "—")
                 rows.append(fila)
 
-            t = Table(rows, colWidths=[4.5 * cm] + [2.95 * cm] * 7, repeatRows=1)
+            t = Table(rows, colWidths=[4.2 * cm] + [3.0 * cm] * 7, repeatRows=1)
             t.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -387,8 +406,7 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
                 ("TOPPADDING", (0, 0), (-1, -1), 3.5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
             ]))
-            elementos.append(t)
-            elementos.append(Spacer(1, 0.3 * cm))
+            elementos.append(KeepTogether([t, Spacer(1, 0.3 * cm)]))
 
         doc.build(elementos)
         buf.seek(0)
@@ -565,12 +583,12 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
 
     for item in empleados_con_detalle:
         emp = item["emp"]
-        elementos.append(Paragraph(
+        encabezado_emp = Paragraph(
             f"{escape(emp['nombre'])} <font size=8 color='#64748b'>({escape(emp['area'] or emp['puesto'] or 'General')})</font> — "
             f"<font size=8>Anterior: <b>{_fmt_hm(item['saldo_ant'])}</b> · Esta semana: <b>+{_fmt_hm(item['acum_sem'])} / -{_fmt_hm(item['canj_sem'])}</b> · "
             f"Total a favor: <b>{_fmt_hm(item['saldo_fin'])}</b></font>",
             st_sec,
-        ))
+        )
 
         det_rows = [["Periodo", "Fecha", "Tipo de movimiento", "Tiempo", "Motivo / Justificación"]]
 
@@ -609,7 +627,7 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
             ("TOPPADDING", (0, 0), (-1, -1), 3),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ]))
-        elementos.append(t_det)
+        elementos.append(KeepTogether([encabezado_emp, t_det]))
 
     doc.build(elementos)
     buf.seek(0)

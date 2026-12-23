@@ -25,7 +25,8 @@ from routers import (
     servicios_externos,
     uploads,
     rh,
-    finanzas_personales
+    finanzas_personales,
+    inventarios
 )
 from shared.db import init_db
 from shared.jobs_convenios import iniciar as iniciar_job_convenios
@@ -113,6 +114,7 @@ for router_modulo in (
     admin_ips.router,
     rh.router,
     finanzas_personales.router,
+    inventarios.router,
 ):
     app.include_router(router_modulo)
 

@@ -22,6 +22,7 @@ CONVENIOS_DIR = UPLOADS_DIR / "convenios"
 CPC_DIR = UPLOADS_DIR / "cpc"
 RH_DIR = UPLOADS_DIR / "rh"
 RH_DOCS_DIR = RH_DIR / "documentos"
+INVENTARIOS_DIR = UPLOADS_DIR / "inventarios"
 
 ### Archivos JSON de configuración ###
 JOBS_STATE = JSON_DIR / "jobs_state.json"
@@ -51,7 +52,8 @@ CPC_CONFIG = JSON_DIR / "cuentas_por_cobrar_config.json"
 RH_CONFIG = JSON_DIR / "rh_config.json"
 # Costos de servicios
 COSTOS_CONFIG = JSON_DIR / "costos_servicios_config.json"
-
+# Inventarios
+INVENTARIOS_CONFIG = JSON_DIR / "inventarios_config.json"
 
 def asegurar_directorios() -> None:
     """Crea las carpetas base necesarias al arrancar la aplicación."""
@@ -66,6 +68,7 @@ def asegurar_directorios() -> None:
         CONVENIOS_DIR,
         CPC_DIR,
         RH_DIR,
-        RH_DOCS_DIR
+        RH_DOCS_DIR,
+        INVENTARIOS_DIR
     ):
         carpeta.mkdir(parents=True, exist_ok=True)

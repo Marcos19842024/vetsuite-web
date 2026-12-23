@@ -8,10 +8,15 @@ import re
 import shutil
 import traceback
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, BackgroundTasks
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from openpyxl import Workbook
 
+from core.convenios.supabase_convenios import (
+    eliminar_pdf_convenio_supabase,
+    sincronizar_todos_pdfs_convenios,
+    subir_pdf_convenio_supabase,
+)
 from core.convenios.helpers import (
     buscar_ingreso_por_cliente,
     calcular_estado_pago,
@@ -191,7 +196,7 @@ def buscar_cliente(q: str = "", rfc: str = ""):
 
 
 @router.post("/guardar")
-async def guardar(request: Request):
+async def guardar(request: Request, background_tasks: BackgroundTasks):
     conn = None
     try:
         data = await request.json()
@@ -336,6 +341,7 @@ async def guardar(request: Request):
             carpeta_nueva.mkdir(parents=True, exist_ok=True)
 
         conn.commit()
+        background_tasks.add_task(subir_pdf_convenio_supabase, cid) # type: ignore
         return JSONResponse({"ok": True, "id": cid})
     except Exception as e:
         traceback.print_exc()
@@ -364,7 +370,7 @@ def imprimir(cid: int, request: Request):
 
 
 @router.post("/{cid}/estado")
-async def cambiar_estado(cid: int, request: Request):
+async def cambiar_estado(cid: int, request: Request, background_tasks: BackgroundTasks):
     data = await request.json()
     nuevo_estado = (data.get("estado") or "").strip()
     conn = get_conn()
@@ -378,13 +384,14 @@ async def cambiar_estado(cid: int, request: Request):
             return JSONResponse({"ok": False, "error": error}, status_code=409)
         conn.execute("UPDATE convenios SET estado=?, actualizado_en=CURRENT_TIMESTAMP WHERE id=?", (nuevo_estado, cid))
         conn.commit()
+        background_tasks.add_task(subir_pdf_convenio_supabase, cid)
         return JSONResponse({"ok": True, "estado_anterior": estado_actual, "estado_nuevo": nuevo_estado})
     finally:
         conn.close()
 
 
 @router.post("/{cid}/pago/{pid}/marcar")
-async def marcar_pago(cid: int, pid: int, request: Request):
+async def marcar_pago(cid: int, pid: int, request: Request, background_tasks: BackgroundTasks):
     data = await request.json()
     efectuado = 1 if data.get("efectuado") else 0
     conn = get_conn()
@@ -410,31 +417,31 @@ async def marcar_pago(cid: int, pid: int, request: Request):
             estado_actual = "pagado"
 
         conn.commit()
+        background_tasks.add_task(subir_pdf_convenio_supabase, cid)
         return JSONResponse({"ok": True, "estado_pago": est, "estado_convenio": estado_actual})
     finally:
         conn.close()
 
 
 @router.post("/{cid}/eliminar")
-async def eliminar(cid: int):
+async def eliminar(cid: int, background_tasks: BackgroundTasks):
     conn = get_conn()
     try:
-        conv = conn.execute("SELECT estado FROM convenios WHERE id=?", (cid,)).fetchone()
+        conv = conn.execute("SELECT id, folio, propietario, estado FROM convenios WHERE id=?", (cid,)).fetchone()
         if not conv:
             return JSONResponse({"ok": False, "error": "No encontrado"}, status_code=404)
         if convenio_tiene_pagos_efectuados(conn, cid):
             return JSONResponse({"ok": False, "error": "No se puede eliminar con pagos efectuados."}, status_code=409)
         if conv["estado"] != "borrador":
             return JSONResponse({"ok": False, "error": "Solo se pueden eliminar convenios en borrador."}, status_code=409)
+
+        conv_dict = dict(conv)
         conn.execute("DELETE FROM convenios_pagos WHERE convenio_id=?", (cid,))
         conn.execute("DELETE FROM convenios WHERE id=?", (cid,))
-        row_del = conn.execute(
-            "SELECT id, folio, propietario FROM convenios WHERE id=?", (cid,)
-        ).fetchone()
-        if row_del:
-            shutil.rmtree(_carpeta_expediente_convenio(dict(row_del)), ignore_errors=True)
+        shutil.rmtree(_carpeta_expediente_convenio(conv_dict), ignore_errors=True)
 
         conn.commit()
+        background_tasks.add_task(eliminar_pdf_convenio_supabase, conv_dict)
         return JSONResponse({"ok": True})
     finally:
         conn.close()
@@ -650,3 +657,9 @@ def borrar_documento_convenio(cid: int, nombre: str):
         raise HTTPException(404, "Archivo no encontrado")
     archivo.unlink()
     return JSONResponse({"ok": True})
+
+
+@router.post("/sincronizar-pdfs-supabase")
+async def sync_pdfs_convenios():
+    total = await sincronizar_todos_pdfs_convenios()
+    return JSONResponse({"ok": True, "subidos": total})

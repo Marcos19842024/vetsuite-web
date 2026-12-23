@@ -319,13 +319,17 @@
             <label class="form-label small fw-bold">Nombre completo *</label>
             <input type="text" name="nombre_completo" id="emp-rh-nombre" required class="form-control form-control-sm">
         </div>
-        <div class="col-md-6">
-            <label class="form-label small">Puesto</label>
-            <input type="text" name="puesto" id="emp-rh-puesto" placeholder="Ej. MVZ, Recepción, Estética..." class="form-control form-control-sm">
+        <div class="col-md-4">
+            <label class="form-label small fw-bold">Nombre corto (Roles)</label>
+            <input type="text" name="nombre_corto" id="emp-rh-corto" placeholder="Ej. Mimi" class="form-control form-control-sm">
         </div>
-        <div class="col-md-6">
+        <div class="col-md-4">
+            <label class="form-label small">Puesto</label>
+            <input type="text" name="puesto" id="emp-rh-puesto" placeholder="Ej. MVZ, Recepción..." class="form-control form-control-sm">
+        </div>
+        <div class="col-md-4">
             <label class="form-label small">Área / Sucursal</label>
-            <input type="text" name="area" id="emp-rh-area" placeholder="Ej. Baalak Central, Prado..." class="form-control form-control-sm">
+            <input type="text" name="area" id="emp-rh-area" placeholder="Ej. Baalak Central..." class="form-control form-control-sm">
         </div>
         <div class="col-md-6">
             <label class="form-label small fw-bold">Fecha de ingreso *</label>
@@ -363,19 +367,20 @@
     </form>
 {% endcall %}
 
-{% call ui.modal("modal-turno-rh", "Asignar Colaborador al Rol", "sm") %}
+{% call ui.modal("modal-turno-rh", "Asignar Turnos (Matutino / Vespertino)", "sm") %}
     <form id="form-turno-rh" class="row g-2">
-        <input type="hidden" id="rol-rh-puesto" value="">
-        <input type="hidden" id="rol-rh-fecha" value="">
-        <input type="hidden" id="rol-rh-emp-prev" value="">
+        <input type="hidden" name="clave_puesto" id="rol-rh-puesto" value="">
+        <input type="hidden" name="fecha" id="rol-rh-fecha" value="">
         <div class="col-12">
             <div class="fw-semibold small text-primary mb-1" id="rol-rh-titulo"></div>
         </div>
         <div class="col-12">
-            <label class="form-label small fw-bold">Colaborador asignado</label>
-            <select id="rol-rh-emp-select" class="form-select form-select-sm">
-                <option value="">— Sin asignar / Libre —</option>
-            </select>
+            <label class="form-label small fw-bold">Turno Matutino (M)</label>
+            <select name="emp_m" id="rol-rh-emp-m" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-12">
+            <label class="form-label small fw-bold">Turno Vespertino (V)</label>
+            <select name="emp_v" id="rol-rh-emp-v" class="form-select form-select-sm"></select>
         </div>
         <div class="col-12 mt-2">
             <div class="form-check">
@@ -384,6 +389,7 @@
             </div>
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="VetUI.cerrarModal('modal-turno-rh')">Cancelar</button>
             <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-turno-rh">Guardar</button>
         </div>
     </form>
@@ -759,17 +765,61 @@ function renderizarRolesRh() {
     el("contenedor-tablas-roles").innerHTML = secs.map((sec) => {
         const rows = (cfg.puestos[sec] || []).map((p) => {
             const clv = `${sec}::${p}`;
+            const clvM = `${clv}::m`.toLowerCase();
+            const clvV = `${clv}::v`.toLowerCase();
+
             const tds = dias.map((f) => {
-                const asig = rhState.filas_roles.filter((r) => (r.celdas || []).some((c) => c.fecha === f && (c.turno || "").toLowerCase() === clv.toLowerCase()));
-                const ids = asig.map((a) => a.empleado_id).join(",");
-                const txt = asig.length ? asig.map((a) => `<div class="fw-semibold">${VetUI.escapeHtml(a.nombre)}</div>`).join("") : "—";
-                return `<td class="text-center small ${fest.has(f) ? "table-warning" : ""}" data-clave="${VetUI.escapeHtml(clv)}" data-etiqueta="${VetUI.escapeHtml(sec + " - " + p)}" data-fecha="${f}" data-emp-ids="${ids}" style="cursor:pointer">${txt}</td>`;
+                let idM = "", nomM = "", idV = "", nomV = "";
+                rhState.filas_roles.forEach((r) => {
+                    const cel = (r.celdas || []).find((c) => c.fecha === f);
+                    if (!cel) return;
+                    const alias = r.nombre_corto || r.nombre.split(" ")[0];
+                    const turnos = (cel.turno || "").split("|").map((x) => x.trim().toLowerCase());
+                    if (turnos.includes(clvM) || turnos.includes(clv.toLowerCase())) { idM = r.empleado_id; nomM = alias; }
+                    if (turnos.includes(clvV)) { idV = r.empleado_id; nomV = alias; }
+                });
+
+                let html = "";
+                if (nomM) html += `<div><span class="badge bg-azure-lt text-azure me-1">M</span><span class="fw-semibold">${VetUI.escapeHtml(nomM)}</span></div>`;
+                if (nomV) html += `<div class="${nomM ? "mt-1" : ""}"><span class="badge bg-indigo-lt text-indigo me-1">V</span><span class="fw-semibold">${VetUI.escapeHtml(nomV)}</span></div>`;
+                if (!html) html = `<span class="text-muted">—</span>`;
+
+                return `<td class="text-center small ${fest.has(f) ? "table-warning" : ""}" data-clave="${VetUI.escapeHtml(clv)}" data-etiqueta="${VetUI.escapeHtml(sec + " - " + p)}" data-fecha="${f}" data-emp-m="${idM}" data-emp-v="${idV}" style="cursor:pointer">${html}</td>`;
             }).join("");
             return `<tr><td class="fw-bold bg-light text-nowrap">${VetUI.escapeHtml(p)}</td>${tds}</tr>`;
         }).join("") || `<tr><td colspan="8" class="text-center text-muted py-2">Sin puestos</td></tr>`;
         return `<div class="card tabla-full"><div class="card-header py-2 fw-bold small text-uppercase">${VetUI.escapeHtml(sec)}</div><div class="vet-tabla-wrap"><table class="table table-bordered table-hover vet-tabla align-middle"><thead><tr><th>Puesto</th>${th}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
     }).join("");
 }
+
+el("contenedor-tablas-roles")?.addEventListener("dblclick", (e) => {
+    const td = e.target.closest("td[data-clave]");
+    if (!td) return;
+    const opts = `<option value="">— Libre —</option>` + rhState.empleados.map((emp) => {
+        const label = emp.nombre_corto ? `${emp.nombre_corto} (${emp.nombre_completo})` : emp.nombre_completo;
+        return `<option value="${emp.id}">${VetUI.escapeHtml(label)}</option>`;
+    }).join("");
+    el("rol-rh-emp-m").innerHTML = opts;
+    el("rol-rh-emp-v").innerHTML = opts;
+    el("rol-rh-emp-m").value = td.dataset.empM || "";
+    el("rol-rh-emp-v").value = td.dataset.empV || "";
+    el("rol-rh-puesto").value = td.dataset.clave;
+    el("rol-rh-fecha").value = td.dataset.fecha;
+    el("rol-rh-titulo").textContent = `${td.dataset.etiqueta} · ${td.dataset.fecha}`;
+    el("rol-rh-festivo").checked = (rhState.festivos_dias || []).includes(td.dataset.fecha);
+    VetUI.abrirModal("modal-turno-rh");
+});
+
+el("form-turno-rh")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    fd.set("es_festivo", el("rol-rh-festivo").checked ? "1" : "0");
+    if (await VetUI.api("/rh/roles/guardar", { method: "POST", body: fd }, el("btn-guardar-turno-rh"))) {
+        VetUI.cerrarModal("modal-turno-rh");
+        VetUI.toast("Rol actualizado", "ok");
+        cargarDatosRh();
+    }
+});
 
 function toggleFiltro(id, val, fn) { el(id).value = el(id).value === String(val) ? "" : val; fn(); }
 
@@ -809,6 +859,7 @@ function abrirModalEmpleadoRh(emp = null) {
     el("emp-rh-id").value = emp ? emp.id : 0;
     el("emp-rh-num").value = emp ? (emp.numero_empleado || "") : "";
     el("emp-rh-nombre").value = emp ? (emp.nombre_completo || "") : "";
+    el("emp-rh-corto").value = emp ? (emp.nombre_corto || "") : "";
     el("emp-rh-puesto").value = emp ? (emp.puesto || "") : "";
     el("emp-rh-area").value = emp ? (emp.area || "") : "";
     el("emp-rh-ingreso").value = emp ? (emp.fecha_ingreso || "") : "";
@@ -845,20 +896,6 @@ el("tbody-rh-vac-movs")?.addEventListener("dblclick", (e) => {
     if (tr) abrirModalVacacionesRh(rhState.movimientos_vacaciones.find((x) => String(x.id) === tr.dataset.vacId));
 });
 
-el("contenedor-tablas-roles")?.addEventListener("dblclick", (e) => {
-    const td = e.target.closest("td[data-clave]");
-    if (!td) return;
-    const prev = (td.dataset.empIds || "").split(",").filter(Boolean)[0] || "";
-    el("rol-rh-emp-select").innerHTML = `<option value="">— Libre —</option>` + rhState.empleados.map((emp) => `<option value="${emp.id}">${VetUI.escapeHtml(emp.nombre_completo)}</option>`).join("");
-    el("rol-rh-emp-select").value = prev;
-    el("rol-rh-puesto").value = td.dataset.clave;
-    el("rol-rh-fecha").value = td.dataset.fecha;
-    el("rol-rh-emp-prev").value = prev;
-    el("rol-rh-titulo").textContent = `${td.dataset.etiqueta} · ${td.dataset.fecha}`;
-    el("rol-rh-festivo").checked = (rhState.festivos_dias || []).includes(td.dataset.fecha);
-    VetUI.abrirModal("modal-turno-rh");
-});
-
 el("form-horas-rh")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const tot = Number(((parseInt(el("bh-horas-int").value || "0", 10) || 0) + (parseInt(el("bh-minutos-int").value || "0", 10) || 0) / 60).toFixed(6));
@@ -888,24 +925,6 @@ el("form-empleado-rh")?.addEventListener("submit", async (e) => {
         VetUI.toast("Guardado", "ok");
         cargarDatosRh();
     }
-});
-
-el("form-turno-rh")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const p = el("rol-rh-puesto").value, f = el("rol-rh-fecha").value, prev = el("rol-rh-emp-prev").value, nvo = el("rol-rh-emp-select").value, fest = el("rol-rh-festivo").checked ? "1" : "0";
-    if (prev && prev !== nvo) {
-        const fd1 = new FormData();
-        fd1.append("empleado_id", prev); fd1.append("fecha", f); fd1.append("turno", ""); fd1.append("es_festivo", fest);
-        await VetUI.api("/rh/roles/guardar", { method: "POST", body: fd1 });
-    }
-    if (nvo) {
-        const fd2 = new FormData();
-        fd2.append("empleado_id", nvo); fd2.append("fecha", f); fd2.append("turno", p); fd2.append("es_festivo", fest);
-        await VetUI.api("/rh/roles/guardar", { method: "POST", body: fd2 }, el("btn-guardar-turno-rh"));
-    }
-    VetUI.cerrarModal("modal-turno-rh");
-    VetUI.toast("Rol actualizado", "ok");
-    cargarDatosRh();
 });
 
 el("form-puestos-rh")?.addEventListener("submit", async (e) => {

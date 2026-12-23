@@ -4,26 +4,40 @@
     <meta charset="UTF-8">
     <title>Pagaré y Convenio de Pago — {{ conv.folio }}</title>
     <style>
-        @page { size: letter; margin: 1.5cm 1.7cm; }
-        body {
-            font-family: "Times New Roman", Georgia, serif;
-            font-size: 10.5pt;
-            line-height: 1.4;
-            color: #111;
+        @page {
+            size: letter;
             margin: 0;
         }
-        .no-print {
-            background: #f8f9fa;
-            border-bottom: 1px solid #dee2e6;
-            padding: 8px 16px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-family: system-ui, sans-serif;
-            font-size: 13px;
-        }
         @media print {
-            .no-print { display: none !important; }
+            html, body {
+                margin: 0 !important;
+                padding: 0.8cm 1.1cm !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .hoja, .page, .container {
+                padding: 0 !important;
+                margin: 0 !important;
+                max-width: 100% !important;
+                box-shadow: none !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            p, tr, .clausula, .firmas, .bloque-firma {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+            }
+            h1, h2, h3, h4, .titulo-seccion {
+                break-after: avoid !important;
+                page-break-after: avoid !important;
+            }
+            thead {
+                display: table-header-group;
+            }
+            table {
+                break-inside: auto;
+            }
         }
         .encabezado {
             display: flex;
@@ -117,15 +131,23 @@
         </div>
     </div>
 
-    <div class="encabezado">
-        <div>
-            <div class="clinica-titulo">{{ cfg.clinica.nombre }}</div>
-            <div class="clinica-sub">{{ cfg.clinica.domicilio }}</div>
-            <div class="clinica-sub">Titular / Representante: {{ cfg.clinica.mvz }}</div>
+    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1e293b; padding-bottom: 10px; margin-bottom: 14px;">
+        <div style="display: flex; align-items: center; gap: 14px;">
+            <img src="/static/logo.png" alt="Logo" style="height: 62px; width: auto; object-fit: contain;">
+            <div>
+                <div style="font-size: 16px; font-weight: 700; color: #0f172a; line-height: 1.2;">
+                    {{ cfg.clinica.nombre or 'Clínica Veterinaria Baalak' }}
+                </div>
+                <div style="font-size: 11px; color: #475569; line-height: 1.35;">
+                    {{ cfg.clinica.domicilio or '' }}<br>
+                    Titular / Representante: {{ cfg.clinica.mvz or '' }}
+                </div>
+            </div>
         </div>
-        <div class="folio-box">
+
+        <div style="text-align: right; font-size: 12px; line-height: 1.4;">
             <div>FOLIO: <strong>{{ conv.folio }}</strong></div>
-            <div>BUENO POR: <strong>${{ "%.2f"|format(conv.monto_total) }} MXN</strong></div>
+            <div>BUENO POR: <strong>${{ "%.2f"|format(conv.monto_total or 0) }} MXN</strong></div>
         </div>
     </div>
 

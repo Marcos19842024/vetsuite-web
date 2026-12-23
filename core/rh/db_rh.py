@@ -179,6 +179,7 @@ def obtener_datos_rh_local(anio: int, semana: int) -> dict:
             "empleado_id": e["id"],
             "numero_empleado": e.get("numero_empleado") or "",
             "nombre": e.get("nombre_completo") or "",
+            "nombre_corto": (e.get("nombre_corto") or "").strip(),
             "puesto": e.get("puesto") or "",
             "area": e.get("area") or "",
             "estatus": estatus,

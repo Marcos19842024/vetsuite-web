@@ -331,6 +331,10 @@ def init_db() -> None:
                 FOREIGN KEY (empleado_id) REFERENCES rh_empleados(id) ON DELETE CASCADE
             );
 
+            cols_emp = [r["name"] for r in conn.execute("PRAGMA table_info(rh_empleados)").fetchall()]
+                if "nombre_corto" not in cols_emp:
+                conn.execute("ALTER TABLE rh_empleados ADD COLUMN nombre_corto TEXT NOT NULL DEFAULT ''")
+
             CREATE TABLE IF NOT EXISTS fp_config (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 presupuesto_semanal REAL NOT NULL DEFAULT 2205.0,
@@ -370,6 +374,32 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_fp_cuotas_apartado ON fp_cuotas(fecha_apartado);
 
+            CREATE TABLE IF NOT EXISTS inv_ventas_crudas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id_linea_albaran TEXT UNIQUE NOT NULL,
+                fecha TEXT NOT NULL,
+                sucursal TEXT NOT NULL,
+                id_propietario TEXT DEFAULT '',
+                cliente TEXT NOT NULL,
+                telefono TEXT DEFAULT '',
+                mascota TEXT DEFAULT '',
+                cod_articulo TEXT DEFAULT '',
+                producto TEXT NOT NULL,
+                seccion TEXT DEFAULT '',
+                familia TEXT DEFAULT '',
+                subfamilia TEXT DEFAULT '',
+                cantidad REAL NOT NULL DEFAULT 1,
+                costo_unitario REAL NOT NULL DEFAULT 0,
+                total_importe REAL NOT NULL DEFAULT 0,
+                importado_en TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_inv_cliente_prod
+                ON inv_ventas_crudas(cliente, producto, fecha);
+            CREATE INDEX IF NOT EXISTS idx_inv_cliente_marca
+                ON inv_ventas_crudas(cliente, familia, subfamilia, fecha);
+            CREATE INDEX IF NOT EXISTS idx_inv_prod_sucursal
+                ON inv_ventas_crudas(producto, sucursal, fecha);
         """)
 
         migraciones = [

@@ -1,0 +1,366 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+
+{% block title %}Inventarios y Demanda — VetSuite{% endblock %}
+
+{% block content %}
+    {{ ui.header("Inventarios y Demanda", "Análisis de recompra recurrente y stock óptimo para ciclos de 15 y 30 días") }}
+
+    <div class="vet-toolbar">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <input type="file" id="inputExcelVentas" accept=".xlsx,.xls,.csv" class="d-none">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="btnSubirExcel">
+                <i class="ti ti-file-spreadsheet me-1"></i> Importar Excel Diario
+            </button>
+
+            <div class="btn-group btn-group-sm" role="group">
+                <a href="/inventarios?sucursal=todas&horizonte={{ horizonte }}"
+                    class="btn btn-outline-secondary {% if sucursal_activa == 'todas' %}active{% endif %}">Todas</a>
+                <a href="/inventarios?sucursal=baalak&horizonte={{ horizonte }}"
+                    class="btn btn-outline-secondary {% if sucursal_activa == 'baalak' %}active{% endif %}">Baalak</a>
+                <a href="/inventarios?sucursal=prado&horizonte={{ horizonte }}"
+                    class="btn btn-outline-secondary {% if sucursal_activa == 'prado' %}active{% endif %}">Prado</a>
+            </div>
+
+            <div class="btn-group btn-group-sm" role="group">
+                <a href="/inventarios?sucursal={{ sucursal_activa }}&horizonte=15"
+                    class="btn btn-outline-info {% if horizonte == 15 %}active{% endif %}">Ciclo 15 días</a>
+                <a href="/inventarios?sucursal={{ sucursal_activa }}&horizonte=30"
+                    class="btn btn-outline-info {% if horizonte == 30 %}active{% endif %}">Ciclo 30 días</a>
+            </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-secondary-lt">Base: {{ data.total_registros_db }} líneas ({{ data.dias_analizados }}d)</span>
+            <a href="/inventarios/exportar-excel?sucursal={{ sucursal_activa }}&horizonte={{ horizonte }}"
+                class="btn btn-outline-success btn-sm">
+                <i class="ti ti-download me-1"></i> Exportar Pedido Excel
+            </a>
+            {{ ui.menu_mas([
+                {"texto": "Configurar reglas de stock y alertas", "icono": "ti ti-settings", "onclick": "VetUI.abrirModal('modalConfigInv')"}
+            ]) }}
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active py-1 px-3 small" data-bs-toggle="tab" data-bs-target="#tab-pedido" type="button">
+                <i class="ti ti-shopping-cart me-1"></i> Sugerencia de Pedido ({{ data.sugerencias|length }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link py-1 px-3 small" data-bs-toggle="tab" data-bs-target="#tab-recurrentes" type="button">
+                <i class="ti ti-bell-ringing me-1"></i> Clientes Recurrentes ({{ data.alertas_clientes|length }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link py-1 px-3 small" data-bs-toggle="tab" data-bs-target="#tab-historial" type="button">
+                <i class="ti ti-list-details me-1"></i> Historial Importado
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+        <div class="tab-pane fade show active" id="tab-pedido">
+            <div class="card">
+                <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">1 clic selecciona · Doble clic en un producto para ver qué clientes lo consumen</span>
+                    <input type="text" id="buscarPedido" class="form-control form-control-sm w-auto" placeholder="Filtrar producto o marca...">
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-vcenter card-table vet-tabla" id="tablaPedido">
+                        <thead>
+                            <tr>
+                                <th>Rotación</th>
+                                <th>Producto</th>
+                                <th>Marca / Línea</th>
+                                <th class="text-center">Clientes Recurrentes</th>
+                                <th class="text-end">Consumo Mensual Est.</th>
+                                <th class="text-end">Stock Óptimo ({{ horizonte }}d)</th>
+                                <th class="text-end">Inversión Est.</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in data.sugerencias %}
+                                <tr data-producto="{{ item.producto }}" class="fila-producto" style="cursor: pointer;">
+                                    <td>
+                                        {% if item.clasificacion == 'A' %}
+                                            <span class="badge bg-green-lt">A · Alta Rotación</span>
+                                        {% elif item.clasificacion == 'B' %}
+                                            <span class="badge bg-yellow-lt">B · Media</span>
+                                        {% else %}
+                                            <span class="badge bg-secondary-lt">C · Bajo Pedido</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="fw-medium">{{ item.producto }}</td>
+                                    <td class="text-muted small">{{ item.subfamilia or item.familia }}</td>
+                                    <td class="text-center">
+                                        {% if item.clientes_recurrentes > 0 %}
+                                            <span class="badge bg-azure-lt">{{ item.clientes_recurrentes }} cliente(s)</span>
+                                        {% else %}
+                                            <span class="text-muted small">0</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end">{{ item.consumo_mensual }} uds</td>
+                                    <td class="text-end fw-bold">
+                                        {% if item.stock_optimo > 0 %}
+                                            <span class="text-primary">{{ item.stock_optimo }} uds</span>
+                                        {% else %}
+                                            <span class="text-muted">0 (Sobre pedido)</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end">{{ item.inversion_estimada | moneda }}</td>
+                                </tr>
+                            {% else %}
+                                <tr>
+                                    <td colspan="7" class="text-center text-muted py-4">
+                                        Aún no hay ventas importadas. Sube tu reporte diario de QVET con el botón superior.
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="tab-pane fade" id="tab-recurrentes">
+            <div class="card">
+                <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">Clientes con ≥ {{ data.config.min_compras_alerta }} compras en los últimos {{ data.config.ventana_recurrencia_dias }} días</span>
+                    <input type="text" id="buscarRecurrentes" class="form-control form-control-sm w-auto" placeholder="Buscar cliente, mascota o marca...">
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-vcenter card-table vet-tabla" id="tablaRecurrentes">
+                        <thead>
+                            <tr>
+                                <th>Estado Recompra</th>
+                                <th>Cliente / Mascota</th>
+                                <th>Tipo</th>
+                                <th>Producto o Marca</th>
+                                <th class="text-center">Frecuencia</th>
+                                <th>Última Compra</th>
+                                <th>Próxima Est.</th>
+                                <th class="text-end">Seguimiento</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for a in data.alertas_clientes %}
+                                <tr>
+                                    <td>
+                                        {% if a.urgencia == 'vencido' %}
+                                            <span class="badge bg-red-lt">Ya le toca ({{ a.dias_para_recompra }}d)</span>
+                                        {% elif a.urgencia == 'proximo' %}
+                                            <span class="badge bg-yellow-lt">En {{ a.dias_para_recompra }} días</span>
+                                        {% else %}
+                                            <span class="badge bg-green-lt">En {{ a.dias_para_recompra }} días</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <div class="fw-medium">{{ a.cliente }}</div>
+                                        <div class="small text-muted">{{ a.mascota or 'Sin mascota' }} · {{ a.sucursal }}</div>
+                                    </td>
+                                    <td><span class="badge bg-outline-secondary">{{ a.tipo }}</span></td>
+                                    <td>
+                                        <div class="fw-medium">{{ a.item }}</div>
+                                        {% if a.tipo == 'Marca Alimento' %}
+                                            <div class="small text-muted">{{ a.detalle_productos }}</div>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="fw-bold">{{ a.veces_comprado }}x</span>
+                                        <div class="small text-muted">cada ~{{ a.ciclo_dias }}d</div>
+                                    </td>
+                                    <td class="small">{{ a.ultima_compra }}</td>
+                                    <td class="fw-medium small">{{ a.proxima_estimada }}</td>
+                                    <td class="text-end">
+                                        {% if a.telefono %}
+                                            <button type="button" class="btn btn-outline-success btn-sm btn-wa-recompra"
+                                                data-cliente="{{ a.cliente }}"
+                                                data-telefono="{{ a.telefono }}"
+                                                data-mascota="{{ a.mascota }}"
+                                                data-item="{{ a.item }}">
+                                                <i class="ti ti-brand-whatsapp"></i>
+                                            </button>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% else %}
+                                <tr>
+                                    <td colspan="8" class="text-center text-muted py-4">
+                                        No se detectan clientes con compras repetidas en el rango actual. Conforme subas los Excel diarios aparecerán aquí.
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="tab-historial">
+            <div class="card">
+                <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">Últimos 250 movimientos de tienda importados</span>
+                    <input type="text" id="buscarHistorial" class="form-control form-control-sm w-auto" placeholder="Buscar en historial...">
+                </div>
+                <div class="vet-tabla-wrap">
+                    <table class="table table-vcenter card-table vet-tabla" id="tablaHistorial">
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Sucursal</th>
+                                <th>Cliente</th>
+                                <th>Producto</th>
+                                <th>Marca / Línea</th>
+                                <th class="text-end">Cant.</th>
+                                <th class="text-end">Importe</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in ultimos_movs %}
+                                <tr>
+                                    <td class="small">{{ m.fecha }}</td>
+                                    <td><span class="badge bg-secondary-lt text-capitalize">{{ m.sucursal }}</span></td>
+                                    <td class="small">{{ m.cliente }}</td>
+                                    <td class="fw-medium small">{{ m.producto }}</td>
+                                    <td class="small text-muted">{{ m.subfamilia or m.familia }}</td>
+                                    <td class="text-end small">{{ m.cantidad }}</td>
+                                    <td class="text-end small">{{ m.total_importe | moneda }}</td>
+                                </tr>
+                            {% else %}
+                                <tr>
+                                    <td colspan="7" class="text-center text-muted py-4">Sin registros importados.</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% call ui.modal("modalDetalleProducto", "Historial de Consumo por Cliente", tamano="lg") %}
+        <div id="contenidoDetalleProducto" class="py-2 text-muted">Cargando...</div>
+    {% endcall %}
+
+    {% call ui.modal("modalConfigInv", "Reglas de Stock Óptimo y Alertas") %}
+        <form id="formConfigInv">
+            <div class="mb-3">
+                <label class="form-label">Días de historial para calcular consumo promedio</label>
+                <input type="text" inputmode="numeric" class="form-control" name="dias_historial_analisis"
+                    value="{{ data.config.dias_historial_analisis }}">
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Ventana para detectar cliente recurrente (días)</label>
+                <input type="text" inputmode="numeric" class="form-control" name="ventana_recurrencia_dias"
+                    value="{{ data.config.ventana_recurrencia_dias }}">
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Mínimo de compras repetidas para generar alerta</label>
+                <input type="text" inputmode="numeric" class="form-control" name="min_compras_alerta"
+                    value="{{ data.config.min_compras_alerta }}">
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Colchón de seguridad sobre consumo (%)</label>
+                <input type="text" inputmode="numeric" class="form-control" name="porcentaje_stock_seguridad"
+                    value="{{ data.config.porcentaje_stock_seguridad }}">
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Días de anticipación para avisar próxima recompra</label>
+                <input type="text" inputmode="numeric" class="form-control" name="dias_anticipacion_alerta"
+                    value="{{ data.config.dias_anticipacion_alerta }}">
+            </div>
+            <div class="d-flex justify-content-end gap-2 mt-4">
+                <button type="submit" class="btn btn-outline-primary btn-sm">Guardar parámetros</button>
+            </div>
+        </form>
+    {% endcall %}
+{% endblock %}
+
+{% block scripts %}
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            VetUI.vincularBuscadorTabla("buscarPedido", "tablaPedido");
+            VetUI.vincularBuscadorTabla("buscarRecurrentes", "tablaRecurrentes");
+            VetUI.vincularBuscadorTabla("buscarHistorial", "tablaHistorial");
+
+            const btnSubir = document.getElementById("btnSubirExcel");
+            const inputExcel = document.getElementById("inputExcelVentas");
+
+            btnSubir.addEventListener("click", () => inputExcel.click());
+            inputExcel.addEventListener("change", async () => {
+                if (!inputExcel.files.length) return;
+                const fd = new FormData();
+                fd.append("archivo", inputExcel.files[0]);
+                const res = await VetUI.api("/inventarios/importar", { method: "POST", body: fd }, btnSubir);
+                if (res?.ok) {
+                    VetUI.toast(res.mensaje, "success");
+                    setTimeout(() => location.reload(), 900);
+                }
+                inputExcel.value = "";
+            });
+
+            document.querySelectorAll("#tablaPedido tbody tr.fila-producto").forEach(tr => {
+                tr.addEventListener("click", () => {
+                    document.querySelectorAll("#tablaPedido tbody tr").forEach(r => r.classList.remove("table-active"));
+                    tr.classList.add("table-active");
+                });
+
+                tr.addEventListener("dblclick", async () => {
+                    const prod = tr.dataset.producto;
+                    const cont = document.getElementById("contenidoDetalleProducto");
+                    cont.innerHTML = "Consultando clientes...";
+                    VetUI.abrirModal("modalDetalleProducto");
+
+                    const res = await VetUI.api(
+                        `/inventarios/api/producto-detalle?producto=${encodeURIComponent(prod)}&sucursal={{ sucursal_activa }}`
+                    );
+                    if (!res?.ok) return;
+
+                    let html = `<h4 class="mb-3">${VetUI.escapeHtml(res.producto)}</h4>`;
+                    html += `<div class="table-responsive"><table class="table table-sm vet-tabla">`;
+                    html += `<thead><tr><th>Cliente</th><th>Mascota</th><th class="text-center">Veces</th><th class="text-end">Total Uds</th><th>Fechas de compra</th></tr></thead><tbody>`;
+                    res.clientes.forEach(c => {
+                        html += `<tr>
+                            <td class="fw-medium">${VetUI.escapeHtml(c.cliente)}</td>
+                            <td>${VetUI.escapeHtml(c.mascota || "-")}</td>
+                            <td class="text-center"><span class="badge bg-azure-lt">${c.compras}</span></td>
+                            <td class="text-end">${c.unidades}</td>
+                            <td class="small text-muted">${VetUI.escapeHtml(c.fechas.join(", "))}</td>
+                        </tr>`;
+                    });
+                    html += `</tbody></table></div>`;
+                    cont.innerHTML = html;
+                });
+            });
+
+            document.querySelectorAll(".btn-wa-recompra").forEach(btn => {
+                btn.addEventListener("click", async () => {
+                    const q = new URLSearchParams({
+                        cliente: btn.dataset.cliente,
+                        telefono: btn.dataset.telefono,
+                        mascota: btn.dataset.mascota,
+                        item: btn.dataset.item,
+                    });
+                    const res = await VetUI.api(`/inventarios/api/whatsapp-recompra?${q.toString()}`, {}, btn);
+                    if (res?.ok && res.url) window.open(res.url, "_blank");
+                });
+            });
+
+            document.getElementById("formConfigInv").addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const data = Object.fromEntries(new FormData(e.target).entries());
+                const res = await VetUI.api("/inventarios/api/config", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(data),
+                });
+                if (res?.ok) {
+                    VetUI.toast(res.mensaje, "success");
+                    VetUI.cerrarModal("modalConfigInv");
+                    setTimeout(() => location.reload(), 600);
+                }
+            });
+        });
+    </script>
+{% endblock %}

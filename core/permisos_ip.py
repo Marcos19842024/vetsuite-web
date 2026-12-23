@@ -15,6 +15,7 @@ MODULOS_DISPONIBLES = [
     "costos_servicios",
     "rh",
     "finanzas_personales",
+    "inventarios"
 ]
 
 NOMBRES_MODULOS = {
@@ -28,6 +29,7 @@ NOMBRES_MODULOS = {
     "costos_servicios": "Costos de Servicios",
     "rh": "Recursos Humanos",
     "finanzas_personales": "Finanzas Personales",
+    "inventarios": "Inventarios"
 }
 
 _ALIASES_LEGACY = {

@@ -305,6 +305,7 @@ def guardar_empleado_rh(
     emp_id: int = Form(0),
     numero_empleado: str = Form(""),
     nombre_completo: str = Form(...),
+    nombre_corto: str = Form(""),
     puesto: str = Form(""),
     area: str = Form(""),
     fecha_ingreso: str = Form(""),
@@ -313,20 +314,21 @@ def guardar_empleado_rh(
     nombre = nombre_completo.strip()
     if not nombre:
         raise HTTPException(400, "El nombre del colaborador es obligatorio.")
+    corto = nombre_corto.strip()
     conn = get_conn()
     try:
         if emp_id and emp_id > 0:
             conn.execute(
                 """UPDATE rh_empleados
-                   SET numero_empleado=?, nombre_completo=?, puesto=?, area=?, fecha_ingreso=?, estatus=?
+                   SET numero_empleado=?, nombre_completo=?, nombre_corto=?, puesto=?, area=?, fecha_ingreso=?, estatus=?
                    WHERE id=?""",
-                (numero_empleado.strip(), nombre, puesto.strip(), area.strip(), fecha_ingreso.strip(), estatus.strip().upper(), emp_id),
+                (numero_empleado.strip(), nombre, corto, puesto.strip(), area.strip(), fecha_ingreso.strip(), estatus.strip().upper(), emp_id),
             )
         else:
             conn.execute(
-                """INSERT INTO rh_empleados (numero_empleado, nombre_completo, puesto, area, fecha_ingreso, estatus)
-                   VALUES (?,?,?,?,?,?)""",
-                (numero_empleado.strip(), nombre, puesto.strip(), area.strip(), fecha_ingreso.strip(), estatus.strip().upper()),
+                """INSERT INTO rh_empleados (numero_empleado, nombre_completo, nombre_corto, puesto, area, fecha_ingreso, estatus)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (numero_empleado.strip(), nombre, corto, puesto.strip(), area.strip(), fecha_ingreso.strip(), estatus.strip().upper()),
             )
         conn.commit()
     finally:
@@ -458,20 +460,45 @@ def eliminar_documento_rh(doc_id: int):
 
 @router.post("/roles/guardar")
 def guardar_turno_rh(
-    empleado_id: int = Form(...),
+    clave_puesto: str = Form(...),
     fecha: str = Form(...),
-    turno: str = Form(""),
+    emp_m: str = Form(""),
+    emp_v: str = Form(""),
     es_festivo: int = Form(0),
 ):
+    f_iso = fecha.strip()[:10]
+    fest_val = 1 if es_festivo else 0
+    clave_m = f"{clave_puesto}::M"
+    clave_v = f"{clave_puesto}::V"
+
     conn = get_conn()
     try:
+        # Limpiar asignaciones previas de este puesto+fecha en ambos turnos
         conn.execute(
-            """INSERT INTO rh_roles (empleado_id, fecha, turno, es_festivo)
-               VALUES (?,?,?,?)
-               ON CONFLICT(empleado_id, fecha) DO UPDATE SET
-                 turno=excluded.turno, es_festivo=excluded.es_festivo""",
-            (empleado_id, fecha.strip()[:10], turno.strip(), 1 if es_festivo else 0),
+            "DELETE FROM rh_roles WHERE fecha=? AND LOWER(turno) IN (?, ?, ?)",
+            (f_iso, clave_puesto.lower(), clave_m.lower(), clave_v.lower()),
         )
+
+        if emp_m.strip().isdigit():
+            conn.execute(
+                """INSERT INTO rh_roles (empleado_id, fecha, turno, es_festivo)
+                   VALUES (?,?,?,?)
+                   ON CONFLICT(empleado_id, fecha) DO UPDATE SET
+                     turno=CASE WHEN turno != '' AND turno != excluded.turno THEN turno || ' | ' || excluded.turno ELSE excluded.turno END,
+                     es_festivo=excluded.es_festivo""",
+                (int(emp_m), f_iso, clave_m, fest_val),
+            )
+
+        if emp_v.strip().isdigit():
+            conn.execute(
+                """INSERT INTO rh_roles (empleado_id, fecha, turno, es_festivo)
+                   VALUES (?,?,?,?)
+                   ON CONFLICT(empleado_id, fecha) DO UPDATE SET
+                     turno=CASE WHEN turno != '' AND turno != excluded.turno THEN turno || ' | ' || excluded.turno ELSE excluded.turno END,
+                     es_festivo=excluded.es_festivo""",
+                (int(emp_v), f_iso, clave_v, fest_val),
+            )
+
         conn.commit()
     finally:
         conn.close()
