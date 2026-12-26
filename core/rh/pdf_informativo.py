@@ -373,8 +373,6 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
             rows = [["Puesto"] + th_dias]
             for puesto in lista_puestos:
                 clv_base = f"{sec}::{puesto}".lower()
-                clv_m = f"{clv_base}::m"
-                clv_v = f"{clv_base}::v"
                 fila = [puesto]
                 for d in dias_sem:
                     lineas_celda = []
@@ -382,21 +380,25 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
                         cel = next((c for c in f.get("celdas") or [] if c["fecha"] == d), None)
                         if not cel:
                             continue
-                        alias = f.get("nombre_corto") or f["nombre"].split()[0]
-                        turnos_cel = [t.strip().lower() for t in (cel.get("turno") or "").split("|")]
-                        if clv_m in turnos_cel or clv_base in turnos_cel:
-                            lineas_celda.append(f"M: {alias}")
-                        if clv_v in turnos_cel:
-                            lineas_celda.append(f"V: {alias}")
+                        alias = (f.get("nombre_corto") or "").strip() or f["nombre"].split()[0]
+                        for t_raw in (cel.get("turno") or "").split("|"):
+                            t_clean = t_raw.strip()
+                            t_low = t_clean.lower()
+                            if t_low.startswith(f"{clv_base}::m") or t_low.startswith(f"{clv_base}::v"):
+                                partes_t = t_clean.split("::")
+                                hor = partes_t[3].strip() if len(partes_t) >= 4 else ""
+                                lineas_celda.append(f"{hor} · {alias}" if hor else alias)
+                            elif t_low == clv_base:
+                                lineas_celda.append(alias)
                     fila.append("\n".join(lineas_celda) if lineas_celda else "—")
                 rows.append(fila)
 
-            t = Table(rows, colWidths=[4.2 * cm] + [3.0 * cm] * 7, repeatRows=1)
+            t = Table(rows, colWidths=[3.8 * cm] + [3.05 * cm] * 7, repeatRows=1)
             t.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, -1), 7.8),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.5),
                 ("ALIGN", (1, 0), (-1, -1), "CENTER"),
                 ("ALIGN", (0, 0), (0, -1), "LEFT"),
                 ("FONTNAME", (0, 1), (0, -1), "Helvetica-Bold"),

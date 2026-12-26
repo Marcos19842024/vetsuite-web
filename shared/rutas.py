@@ -4,6 +4,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+CERTS_DIR = ROOT / "certs"
+SSL_CERT_FILE = CERTS_DIR / "cert.pem"
+SSL_KEY_FILE = CERTS_DIR / "key.pem"
+
 ### Carpetas principales ###
 JSON_DIR = ROOT / "json"
 UPLOADS_DIR = ROOT / "uploads"

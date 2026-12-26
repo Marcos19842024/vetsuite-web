@@ -33,7 +33,7 @@
             <i class="ti ti-file-certificate me-1"></i>Documentos
         </button>
     </li>
-    <li>
+    <li class="nav-item">
         {{ ui.boton("Colaborador", "ti-user-plus", "btn-outline-secondary", onclick="abrirModalEmpleadoRh()") }}
     </li>
 </ul>
@@ -367,21 +367,43 @@
     </form>
 {% endcall %}
 
-{% call ui.modal("modal-turno-rh", "Asignar Turnos (Matutino / Vespertino)", "sm") %}
+{% call ui.modal("modal-turno-rh", "Asignar Turnos y Horarios", "md") %}
     <form id="form-turno-rh" class="row g-2">
         <input type="hidden" name="clave_puesto" id="rol-rh-puesto" value="">
         <input type="hidden" name="fecha" id="rol-rh-fecha" value="">
         <div class="col-12">
             <div class="fw-semibold small text-primary mb-1" id="rol-rh-titulo"></div>
         </div>
-        <div class="col-12">
-            <label class="form-label small fw-bold">Turno Matutino (M)</label>
+
+        <div class="col-md-7">
+            <label class="form-label small fw-bold">1er Turno (Matutino)</label>
             <select name="emp_m" id="rol-rh-emp-m" class="form-select form-select-sm"></select>
         </div>
-        <div class="col-12">
-            <label class="form-label small fw-bold">Turno Vespertino (V)</label>
+        <div class="col-md-5">
+            <label class="form-label small fw-bold">Horario 1</label>
+            <input type="text" name="horario_m" id="rol-rh-hor-m" list="lista-horarios-rh" placeholder="08:00-16:00" class="form-control form-control-sm">
+        </div>
+
+        <div class="col-md-7 mt-2">
+            <label class="form-label small fw-bold">2do Turno (Vespertino)</label>
             <select name="emp_v" id="rol-rh-emp-v" class="form-select form-select-sm"></select>
         </div>
+        <div class="col-md-5 mt-2">
+            <label class="form-label small fw-bold">Horario 2</label>
+            <input type="text" name="horario_v" id="rol-rh-hor-v" list="lista-horarios-rh" placeholder="14:00-22:00" class="form-control form-control-sm">
+        </div>
+
+        <datalist id="lista-horarios-rh">
+            <option value="08:00-16:00">
+            <option value="09:00-17:00">
+            <option value="10:00-18:00">
+            <option value="12:00-20:00">
+            <option value="13:00-21:00">
+            <option value="14:00-22:00">
+            <option value="09:00-14:00">
+            <option value="Guardia">
+        </datalist>
+
         <div class="col-12 mt-2">
             <div class="form-check">
                 <input class="form-check-input" type="checkbox" id="rol-rh-festivo">
@@ -389,7 +411,6 @@
             </div>
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 mt-3">
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="VetUI.cerrarModal('modal-turno-rh')">Cancelar</button>
             <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-turno-rh">Guardar</button>
         </div>
     </form>
@@ -765,26 +786,35 @@ function renderizarRolesRh() {
     el("contenedor-tablas-roles").innerHTML = secs.map((sec) => {
         const rows = (cfg.puestos[sec] || []).map((p) => {
             const clv = `${sec}::${p}`;
-            const clvM = `${clv}::m`.toLowerCase();
-            const clvV = `${clv}::v`.toLowerCase();
+            const clvLow = clv.toLowerCase();
 
             const tds = dias.map((f) => {
-                let idM = "", nomM = "", idV = "", nomV = "";
+                let idM = "", nomM = "", horM = "", idV = "", nomV = "", horV = "";
                 rhState.filas_roles.forEach((r) => {
                     const cel = (r.celdas || []).find((c) => c.fecha === f);
                     if (!cel) return;
                     const alias = r.nombre_corto || r.nombre.split(" ")[0];
-                    const turnos = (cel.turno || "").split("|").map((x) => x.trim().toLowerCase());
-                    if (turnos.includes(clvM) || turnos.includes(clv.toLowerCase())) { idM = r.empleado_id; nomM = alias; }
-                    if (turnos.includes(clvV)) { idV = r.empleado_id; nomV = alias; }
+                    (cel.turno || "").split("|").forEach((raw) => {
+                        const t = raw.trim();
+                        const tl = t.toLowerCase();
+                        if (tl.startsWith(`${clvLow}::m`)) {
+                            idM = r.empleado_id; nomM = alias;
+                            horM = t.split("::")[3] || "08:00-16:00";
+                        } else if (tl.startsWith(`${clvLow}::v`)) {
+                            idV = r.empleado_id; nomV = alias;
+                            horV = t.split("::")[3] || "14:00-22:00";
+                        } else if (tl === clvLow) {
+                            idM = r.empleado_id; nomM = alias; horM = "";
+                        }
+                    });
                 });
 
                 let html = "";
-                if (nomM) html += `<div><span class="badge bg-azure-lt text-azure me-1">M</span><span class="fw-semibold">${VetUI.escapeHtml(nomM)}</span></div>`;
-                if (nomV) html += `<div class="${nomM ? "mt-1" : ""}"><span class="badge bg-indigo-lt text-indigo me-1">V</span><span class="fw-semibold">${VetUI.escapeHtml(nomV)}</span></div>`;
+                if (nomM) html += `<div>${horM ? `<span class="badge bg-azure-lt text-azure me-1">${VetUI.escapeHtml(horM)}</span>` : ""}<span class="fw-semibold">${VetUI.escapeHtml(nomM)}</span></div>`;
+                if (nomV) html += `<div class="${nomM ? "mt-1" : ""}">${horV ? `<span class="badge bg-indigo-lt text-indigo me-1">${VetUI.escapeHtml(horV)}</span>` : ""}<span class="fw-semibold">${VetUI.escapeHtml(nomV)}</span></div>`;
                 if (!html) html = `<span class="text-muted">—</span>`;
 
-                return `<td class="text-center small ${fest.has(f) ? "table-warning" : ""}" data-clave="${VetUI.escapeHtml(clv)}" data-etiqueta="${VetUI.escapeHtml(sec + " - " + p)}" data-fecha="${f}" data-emp-m="${idM}" data-emp-v="${idV}" style="cursor:pointer">${html}</td>`;
+                return `<td class="text-center small ${fest.has(f) ? "table-warning" : ""}" data-clave="${VetUI.escapeHtml(clv)}" data-etiqueta="${VetUI.escapeHtml(sec + " - " + p)}" data-fecha="${f}" data-emp-m="${idM}" data-hor-m="${VetUI.escapeHtml(horM)}" data-emp-v="${idV}" data-hor-v="${VetUI.escapeHtml(horV)}" style="cursor:pointer">${html}</td>`;
             }).join("");
             return `<tr><td class="fw-bold bg-light text-nowrap">${VetUI.escapeHtml(p)}</td>${tds}</tr>`;
         }).join("") || `<tr><td colspan="8" class="text-center text-muted py-2">Sin puestos</td></tr>`;
@@ -802,7 +832,9 @@ el("contenedor-tablas-roles")?.addEventListener("dblclick", (e) => {
     el("rol-rh-emp-m").innerHTML = opts;
     el("rol-rh-emp-v").innerHTML = opts;
     el("rol-rh-emp-m").value = td.dataset.empM || "";
+    el("rol-rh-hor-m").value = td.dataset.horM || "08:00-16:00";
     el("rol-rh-emp-v").value = td.dataset.empV || "";
+    el("rol-rh-hor-v").value = td.dataset.horV || "14:00-22:00";
     el("rol-rh-puesto").value = td.dataset.clave;
     el("rol-rh-fecha").value = td.dataset.fecha;
     el("rol-rh-titulo").textContent = `${td.dataset.etiqueta} · ${td.dataset.fecha}`;

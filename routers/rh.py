@@ -463,40 +463,49 @@ def guardar_turno_rh(
     clave_puesto: str = Form(...),
     fecha: str = Form(...),
     emp_m: str = Form(""),
+    horario_m: str = Form(""),
     emp_v: str = Form(""),
+    horario_v: str = Form(""),
     es_festivo: int = Form(0),
 ):
     f_iso = fecha.strip()[:10]
     fest_val = 1 if es_festivo else 0
-    clave_m = f"{clave_puesto}::M"
-    clave_v = f"{clave_puesto}::V"
+    prefijo_base = f"{clave_puesto}::".lower()
+    h_m = horario_m.strip() or "08:00-16:00"
+    h_v = horario_v.strip() or "14:00-22:00"
 
     conn = get_conn()
     try:
-        # Limpiar asignaciones previas de este puesto+fecha en ambos turnos
-        conn.execute(
-            "DELETE FROM rh_roles WHERE fecha=? AND LOWER(turno) IN (?, ?, ?)",
-            (f_iso, clave_puesto.lower(), clave_m.lower(), clave_v.lower()),
-        )
+        # Limpiar cualquier turno previo de este puesto en esta fecha (conservando otros puestos si el empleado cubre dos)
+        filas = conn.execute("SELECT id, turno FROM rh_roles WHERE fecha=?", (f_iso,)).fetchall()
+        for r in filas:
+            partes = [p.strip() for p in (r["turno"] or "").split("|") if p.strip()]
+            restantes = [p for p in partes if not p.lower().startswith(prefijo_base) and p.lower() != clave_puesto.lower()]
+            if not restantes:
+                conn.execute("DELETE FROM rh_roles WHERE id=?", (r["id"],))
+            elif len(restantes) != len(partes):
+                conn.execute("UPDATE rh_roles SET turno=? WHERE id=?", (" | ".join(restantes), r["id"]))
 
         if emp_m.strip().isdigit():
+            val_m = f"{clave_puesto}::M::{h_m}"
             conn.execute(
                 """INSERT INTO rh_roles (empleado_id, fecha, turno, es_festivo)
                    VALUES (?,?,?,?)
                    ON CONFLICT(empleado_id, fecha) DO UPDATE SET
-                     turno=CASE WHEN turno != '' AND turno != excluded.turno THEN turno || ' | ' || excluded.turno ELSE excluded.turno END,
+                     turno=CASE WHEN turno != '' THEN turno || ' | ' || excluded.turno ELSE excluded.turno END,
                      es_festivo=excluded.es_festivo""",
-                (int(emp_m), f_iso, clave_m, fest_val),
+                (int(emp_m), f_iso, val_m, fest_val),
             )
 
         if emp_v.strip().isdigit():
+            val_v = f"{clave_puesto}::V::{h_v}"
             conn.execute(
                 """INSERT INTO rh_roles (empleado_id, fecha, turno, es_festivo)
                    VALUES (?,?,?,?)
                    ON CONFLICT(empleado_id, fecha) DO UPDATE SET
-                     turno=CASE WHEN turno != '' AND turno != excluded.turno THEN turno || ' | ' || excluded.turno ELSE excluded.turno END,
+                     turno=CASE WHEN turno != '' THEN turno || ' | ' || excluded.turno ELSE excluded.turno END,
                      es_festivo=excluded.es_festivo""",
-                (int(emp_v), f_iso, clave_v, fest_val),
+                (int(emp_v), f_iso, val_v, fest_val),
             )
 
         conn.commit()

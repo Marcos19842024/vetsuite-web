@@ -396,6 +396,39 @@ def init_db() -> None:
                 ON inv_ventas_crudas(cliente, familia, subfamilia, fecha);
             CREATE INDEX IF NOT EXISTS idx_inv_prod_sucursal
                 ON inv_ventas_crudas(producto, sucursal, fecha);
+
+            CREATE TABLE IF NOT EXISTS inv_conteo_sesiones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL,
+                sucursal TEXT NOT NULL,
+                archivo_original TEXT NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'abierta',
+                creado_en TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS inv_conteo_lineas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sesion_id INTEGER NOT NULL,
+                fila_excel INTEGER NOT NULL,
+                codigo TEXT NOT NULL,
+                codigo_barras TEXT DEFAULT '',
+                descripcion TEXT NOT NULL,
+                factor_conversion REAL DEFAULT 1,
+                unidad_venta TEXT DEFAULT '',
+                unidad_compra TEXT DEFAULT '',
+                tipo_control TEXT DEFAULT '',
+                lote TEXT DEFAULT '',
+                caducidad TEXT DEFAULT '',
+                stock_inicial REAL DEFAULT 0,
+                cantidad_inventario REAL DEFAULT 0,
+                contado INTEGER DEFAULT 0,
+                observaciones TEXT DEFAULT '',
+                FOREIGN KEY (sesion_id) REFERENCES inv_conteo_sesiones(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_conteo_sesion_cb ON inv_conteo_lineas(sesion_id, codigo_barras);
+            CREATE INDEX IF NOT EXISTS idx_conteo_sesion_cod ON inv_conteo_lineas(sesion_id, codigo);
+
         """)
 
         cols_emp = [r["name"] for r in conn.execute("PRAGMA table_info(rh_empleados)").fetchall()]

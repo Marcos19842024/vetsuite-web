@@ -4,7 +4,14 @@
 {% block title %}Inventarios y Demanda — VetSuite{% endblock %}
 
 {% block content %}
-    {{ ui.header("Inventarios y Demanda", "Análisis de recompra recurrente y stock óptimo para ciclos de 15 y 30 días") }}
+    {% set badges = [
+        {"texto": "Base: " ~ data.total_registros_db ~ " líneas", "clase": "bg-secondary"},
+        {"texto": "Historial: " ~ data.dias_analizados ~ "d", "clase": "bg-info text-white"},
+        {"texto": "Alta rotación: " ~ (data.sugerencias | selectattr('clasificacion', 'equalto', 'A') | list | length), "clase": "bg-success"},
+        {"texto": "Alertas recompra: " ~ (data.alertas_clientes | length), "clase": "bg-warning text-white"}
+    ] %}
+
+    {{ ui.header("Inventarios y Demanda", "Análisis de recompra recurrente, stock óptimo y conteo físico en tienda", badges=badges) }}
 
     <div class="vet-toolbar">
         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -30,15 +37,13 @@
             </div>
         </div>
 
-        <div class="d-flex align-items-center gap-2">
-            <span class="badge bg-secondary-lt">Base: {{ data.total_registros_db }} líneas ({{ data.dias_analizados }}d)</span>
-            <a href="/inventarios/exportar-excel?sucursal={{ sucursal_activa }}&horizonte={{ horizonte }}"
-                class="btn btn-outline-success btn-sm">
-                <i class="ti ti-download me-1"></i> Exportar Pedido Excel
-            </a>
-            {{ ui.menu_mas([
-                {"texto": "Configurar reglas de stock y alertas", "icono": "ti ti-settings", "onclick": "VetUI.abrirModal('modalConfigInv')"}
-            ]) }}
+        <div class="vet-toolbar-grupo">
+            {% set items_mas = [
+                {"texto": "Exportar Pedido Excel", "icono": "ti-file-spreadsheet", "href": "/inventarios/exportar-excel?sucursal=" ~ sucursal_activa ~ "&horizonte=" ~ horizonte},
+                {"separador": True},
+                {"texto": "Configurar reglas de stock y alertas", "icono": "ti-settings", "onclick": "VetUI.abrirModal('modalConfigInv')"}
+            ] %}
+            {{ ui.menu_mas(items_mas) }}
         </div>
     </div>
 
@@ -51,6 +56,14 @@
         <li class="nav-item" role="presentation">
             <button class="nav-link py-1 px-3 small" data-bs-toggle="tab" data-bs-target="#tab-recurrentes" type="button">
                 <i class="ti ti-bell-ringing me-1"></i> Clientes Recurrentes ({{ data.alertas_clientes|length }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link py-1 px-3 small" data-bs-toggle="tab" data-bs-target="#tab-conteo" type="button" id="btnTabConteo">
+                <i class="ti ti-barcode me-1"></i> Conteo Físico
+                {% if conteo.activa %}
+                    ({{ conteo.resumen.contados }}/{{ conteo.resumen.total_filas }})
+                {% endif %}
             </button>
         </li>
         <li class="nav-item" role="presentation">
@@ -83,39 +96,37 @@
                         <tbody>
                             {% for item in data.sugerencias %}
                                 <tr data-producto="{{ item.producto }}" class="fila-producto" style="cursor: pointer;">
-                                    <td>
-                                        {% if item.clasificacion == 'A' %}
-                                            <span class="badge bg-green-lt">A · Alta Rotación</span>
-                                        {% elif item.clasificacion == 'B' %}
-                                            <span class="badge bg-yellow-lt">B · Media</span>
-                                        {% else %}
-                                            <span class="badge bg-secondary-lt">C · Bajo Pedido</span>
-                                        {% endif %}
-                                    </td>
-                                    <td class="fw-medium">{{ item.producto }}</td>
-                                    <td class="text-muted small">{{ item.subfamilia or item.familia }}</td>
-                                    <td class="text-center">
-                                        {% if item.clientes_recurrentes > 0 %}
-                                            <span class="badge bg-azure-lt">{{ item.clientes_recurrentes }} cliente(s)</span>
-                                        {% else %}
-                                            <span class="text-muted small">0</span>
-                                        {% endif %}
-                                    </td>
-                                    <td class="text-end">{{ item.consumo_mensual }} uds</td>
-                                    <td class="text-end fw-bold">
-                                        {% if item.stock_optimo > 0 %}
-                                            <span class="text-primary">{{ item.stock_optimo }} uds</span>
-                                        {% else %}
-                                            <span class="text-muted">0 (Sobre pedido)</span>
-                                        {% endif %}
-                                    </td>
-                                    <td class="text-end">{{ item.inversion_estimada | moneda }}</td>
-                                </tr>
+                                <td>
+                                    {% if item.clasificacion == 'A' %}
+                                        <span class="badge bg-green-lt">A · Alta Rotación</span>
+                                    {% elif item.clasificacion == 'B' %}
+                                        <span class="badge bg-yellow-lt">B · Media</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary-lt">C · Bajo Pedido</span>
+                                    {% endif %}
+                                </td>
+                                <td class="fw-medium">{{ item.producto }}</td>
+                                <td class="text-muted small">{{ item.subfamilia or item.familia }}</td>
+                                <td class="text-center">
+                                    {% if item.clientes_recurrentes > 0 %}
+                                        <span class="badge bg-azure-lt">{{ item.clientes_recurrentes }} cliente(s)</span>
+                                    {% else %}
+                                        <span class="text-muted small">0</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">{{ item.consumo_mensual }} uds</td>
+                                <td class="text-end fw-bold">
+                                    {% if item.stock_optimo > 0 %}
+                                        <span class="text-primary">{{ item.stock_optimo }} uds</span>
+                                    {% else %}
+                                        <span class="text-muted">0 (Sobre pedido)</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">{{ item.inversion_estimada | moneda }}</td>
+                            </tr>
                             {% else %}
                                 <tr>
-                                    <td colspan="7" class="text-center text-muted py-4">
-                                        Aún no hay ventas importadas. Sube tu reporte diario de QVET con el botón superior.
-                                    </td>
+                                    <td colspan="7" class="text-center text-muted py-4">Aún no hay ventas importadas.</td>
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -123,6 +134,7 @@
                 </div>
             </div>
         </div>
+
         <div class="tab-pane fade" id="tab-recurrentes">
             <div class="card">
                 <div class="card-header py-2 d-flex justify-content-between align-items-center">
@@ -186,15 +198,146 @@
                                 </tr>
                             {% else %}
                                 <tr>
-                                    <td colspan="8" class="text-center text-muted py-4">
-                                        No se detectan clientes con compras repetidas en el rango actual. Conforme subas los Excel diarios aparecerán aquí.
-                                    </td>
+                                    <td colspan="8" class="text-center text-muted py-4">No se detectan clientes con compras repetidas en el rango actual.</td>
                                 </tr>
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
             </div>
+        </div>
+
+        <div class="tab-pane fade" id="tab-conteo">
+            <div class="card mb-3">
+                <div class="card-body py-2">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="VetUI.abrirModal('modalNuevaSesionConteo')">
+                                <i class="ti ti-file-upload me-1"></i> Cargar Excel Conteo QVET
+                            </button>
+                            <select id="selectSesionConteo" class="form-select form-select-sm w-auto"
+                                {% if not conteo.sesiones %}disabled{% endif %}
+                                    onchange="location.href='/inventarios?sucursal={{ sucursal_activa }}&horizonte={{ horizonte }}&sesion_id=' + this.value + '#tab-conteo'">
+                                {% for s in conteo.sesiones %}
+                                    <option value="{{ s.id }}" {% if conteo.activa and s.id == conteo.activa.id %}selected{% endif %}>
+                                        {{ s.nombre }} ({{ s.sucursal|title }} · {{ s.contados }}/{{ s.total }})
+                                    </option>
+                                {% else %}
+                                    <option value="">Sin listas activas en memoria</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        {% if conteo.activa %}
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge bg-green-lt">Contados: {{ conteo.resumen.contados }}/{{ conteo.resumen.total_filas }}</span>
+                                <span class="badge bg-yellow-lt">Diferencias: {{ conteo.resumen.con_diferencia }}</span>
+                                {% if conteo.resumen.caducados > 0 %}
+                                    <span class="badge bg-red-lt">Caducados: {{ conteo.resumen.caducados }}</span>
+                                {% endif %}
+                                <a href="/inventarios/conteo/{{ conteo.activa.id }}/exportar" class="btn btn-outline-success btn-sm">
+                                    <i class="ti ti-download me-1"></i> Descargar Excel QVET
+                                </a>
+                                <button type="button" class="btn btn-outline-danger btn-sm" id="btnLimpiarSesionConteo">
+                                    <i class="ti ti-trash me-1"></i> Finalizar y Limpiar
+                                </button>
+                            </div>
+                        {% endif %}
+                    </div>
+
+                    {% if conteo.activa %}
+                        <div class="row g-2 align-items-center mt-1">
+                            <div class="col-12 col-md-8">
+                                <div class="input-group">
+                                    <span class="input-group-text"><i class="ti ti-scan"></i></span>
+                                    <input type="text" id="inputEscaner" class="form-control form-control-lg"
+                                        placeholder="Escanea código de barras, código QVET o escribe producto (ej. 5*7501051138559)..."
+                                        autocomplete="off">
+                                    <button type="button" class="btn btn-outline-primary" id="btnCamaraEscaner" title="Escanear con cámara del celular">
+                                        <i class="ti ti-camera"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <div id="feedbackEscaneo" class="small text-muted">
+                                    Listo para escanear · Usa <code>5*código</code> para sumar 5 unidades.
+                                </div>
+                            </div>
+                        </div>
+                        <div id="contenedorCamara" class="d-none mt-2 text-center">
+                            <div id="lectorQrHtml5" style="max-width: 340px; margin: 0 auto;"></div>
+                            <div class="mt-1">
+                                <button type="button" class="btn btn-outline-danger btn-sm" id="btnCerrarCamara">Cerrar cámara</button>
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if conteo.activa %}
+                <div class="card">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <span class="small text-muted">Doble clic en una fila para editar cantidad exacta, lote, caducidad o vincular código de barras</span>
+                        <input type="text" id="buscarConteo" class="form-control form-control-sm w-auto" placeholder="Filtrar lista...">
+                    </div>
+                    <div class="vet-tabla-wrap">
+                        <table class="table table-vcenter card-table vet-tabla" id="tablaConteo">
+                            <thead>
+                                <tr>
+                                    <th>Cód / Barras</th>
+                                    <th>Producto</th>
+                                    <th>Lote</th>
+                                    <th>Caducidad</th>
+                                    <th class="text-end">QVET</th>
+                                    <th class="text-end">Físico</th>
+                                    <th class="text-end">Dif.</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for l in conteo.lineas %}
+                                    <tr id="linea-conteo-{{ l.id }}"
+                                        data-id="{{ l.id }}"
+                                        data-desc="{{ l.descripcion }}"
+                                        data-cb="{{ l.codigo_barras }}"
+                                        data-cant="{{ l.cantidad_inventario }}"
+                                        data-lote="{{ l.lote }}"
+                                        data-cad="{{ l.caducidad }}"
+                                        data-obs="{{ l.observaciones }}"
+                                        class="fila-conteo {% if l.contado == 1 %}bg-green-lt{% endif %}"
+                                        style="cursor: pointer;">
+                                        <td class="small">
+                                            <div class="fw-medium">{{ l.codigo }}</div>
+                                            <div class="text-muted">{{ l.codigo_barras or 'Sin CB' }}</div>
+                                        </td>
+                                        <td class="fw-medium">{{ l.descripcion }}</td>
+                                        <td class="small">{{ l.lote or '-' }}</td>
+                                        <td class="small">
+                                            {% if l.alerta_cad == 'caducado' %}
+                                                <span class="badge bg-red-lt">{{ l.caducidad }} · Caducado</span>
+                                            {% elif l.alerta_cad == 'proximo' %}
+                                                <span class="badge bg-yellow-lt">{{ l.caducidad }}</span>
+                                            {% else %}
+                                                {{ l.caducidad or '-' }}
+                                            {% endif %}
+                                        </td>
+                                        <td class="text-end text-muted">{{ l.stock_inicial }}</td>
+                                        <td class="text-end fw-bold col-fisico">{{ l.cantidad_inventario if l.contado == 1 else '-' }}</td>
+                                        <td class="text-end col-dif">
+                                            {% if l.contado == 1 %}
+                                                <span class="badge {% if l.diferencia == 0 %}bg-green-lt{% elif l.diferencia < 0 %}bg-red-lt{% else %}bg-azure-lt{% endif %}">
+                                                    {{ l.diferencia }}
+                                                </span>
+                                            {% else %}
+                                                -
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            {% endif %}
         </div>
 
         <div class="tab-pane fade" id="tab-historial">
@@ -247,48 +390,125 @@
         <form id="formConfigInv">
             <div class="mb-3">
                 <label class="form-label">Días de historial para calcular consumo promedio</label>
-                <input type="text" inputmode="numeric" class="form-control" name="dias_historial_analisis"
-                    value="{{ data.config.dias_historial_analisis }}">
+                <input type="text" inputmode="numeric" class="form-control" name="dias_historial_analisis" value="{{ data.config.dias_historial_analisis }}">
             </div>
             <div class="mb-3">
                 <label class="form-label">Ventana para detectar cliente recurrente (días)</label>
-                <input type="text" inputmode="numeric" class="form-control" name="ventana_recurrencia_dias"
-                    value="{{ data.config.ventana_recurrencia_dias }}">
+                <input type="text" inputmode="numeric" class="form-control" name="ventana_recurrencia_dias" value="{{ data.config.ventana_recurrencia_dias }}">
             </div>
             <div class="mb-3">
                 <label class="form-label">Mínimo de compras repetidas para generar alerta</label>
-                <input type="text" inputmode="numeric" class="form-control" name="min_compras_alerta"
-                    value="{{ data.config.min_compras_alerta }}">
+                <input type="text" inputmode="numeric" class="form-control" name="min_compras_alerta" value="{{ data.config.min_compras_alerta }}">
             </div>
             <div class="mb-3">
                 <label class="form-label">Colchón de seguridad sobre consumo (%)</label>
-                <input type="text" inputmode="numeric" class="form-control" name="porcentaje_stock_seguridad"
-                    value="{{ data.config.porcentaje_stock_seguridad }}">
+                <input type="text" inputmode="numeric" class="form-control" name="porcentaje_stock_seguridad" value="{{ data.config.porcentaje_stock_seguridad }}">
             </div>
             <div class="mb-3">
                 <label class="form-label">Días de anticipación para avisar próxima recompra</label>
-                <input type="text" inputmode="numeric" class="form-control" name="dias_anticipacion_alerta"
-                    value="{{ data.config.dias_anticipacion_alerta }}">
+                <input type="text" inputmode="numeric" class="form-control" name="dias_anticipacion_alerta" value="{{ data.config.dias_anticipacion_alerta }}">
             </div>
             <div class="d-flex justify-content-end gap-2 mt-4">
                 <button type="submit" class="btn btn-outline-primary btn-sm">Guardar parámetros</button>
             </div>
         </form>
     {% endcall %}
+
+    {% call ui.modal("modalNuevaSesionConteo", "Iniciar Conteo Físico desde Excel QVET") %}
+        <form id="formNuevaSesionConteo">
+            <div class="mb-3">
+                <label class="form-label">Sucursal a inventariar</label>
+                <select name="sucursal" class="form-select">
+                    <option value="baalak">Baalak Central</option>
+                    <option value="prado">Baalak Prado</option>
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Quién revisa esta lista (para no revolverlas)</label>
+                <input type="text" name="responsable" class="form-control" placeholder="Ej. Marcos / Recepción">
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Nombre o pasillo (opcional)</label>
+                <input type="text" name="nombre" class="form-control" placeholder="Ej. Farmacia y Desparasitantes">
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Archivo Excel descargado de QVET (.xlsx)</label>
+                <input type="file" name="archivo" accept=".xlsx,.xls" class="form-control" required>
+            </div>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="submit" class="btn btn-outline-primary btn-sm">Cargar y empezar</button>
+            </div>
+        </form>
+    {% endcall %}
+
+    {% call ui.modal("modalElegirLote", "Selecciona el Lote Escaneado") %}
+        <div id="listaOpcionesLote" class="list-group"></div>
+    {% endcall %}
+
+    {% call ui.modal("modalEditarLineaConteo", "Detalle de Conteo Físico") %}
+        <form id="formEditarLineaConteo">
+            <input type="hidden" id="editLineaId">
+            <div class="mb-2 fw-bold" id="editLineaTitulo"></div>
+            <div class="row g-2 mb-3">
+                <div class="col-6">
+                    <label class="form-label">Cantidad física real</label>
+                    <input type="text" inputmode="decimal" id="editLineaCant" class="form-control" required>
+                </div>
+                <div class="col-6">
+                    <label class="form-label">Código de barras (vincular)</label>
+                    <input type="text" id="editLineaCb" class="form-control" placeholder="Escanea o escribe CB">
+                </div>
+            </div>
+            <div class="row g-2 mb-3">
+                <div class="col-6">
+                    <label class="form-label">Lote</label>
+                    <input type="text" id="editLineaLote" class="form-control">
+                </div>
+                <div class="col-6">
+                    <label class="form-label">Caducidad (DD/MM/AAAA)</label>
+                    <input type="text" id="editLineaCad" class="form-control" placeholder="30/09/2027">
+                </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Observaciones</label>
+                <input type="text" id="editLineaObs" class="form-control">
+            </div>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="submit" class="btn btn-outline-primary btn-sm">Guardar conteo</button>
+            </div>
+        </form>
+    {% endcall %}
 {% endblock %}
 
 {% block scripts %}
+    <script src="/static/vendor/html5-qrcode.min.js"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
-            VetUI.vincularBuscadorTabla("buscarPedido", "tablaPedido");
-            VetUI.vincularBuscadorTabla("buscarRecurrentes", "tablaRecurrentes");
-            VetUI.vincularBuscadorTabla("buscarHistorial", "tablaHistorial");
+            const vincularFiltro = (inputId, tablaId) => {
+                const input = document.getElementById(inputId);
+                const tabla = document.getElementById(tablaId);
+                if (!input || !tabla) return;
+                const normalizar = (txt) =>
+                (txt || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+                input.addEventListener("input", () => {
+                    const q = normalizar(input.value.trim());
+                    tabla.querySelectorAll("tbody tr").forEach((tr) => {
+                        if (tr.cells.length <= 1) return;
+                        tr.style.display = !q || normalizar(tr.textContent).includes(q) ? "" : "none";
+                    });
+                });
+            };
+
+            vincularFiltro("buscarPedido", "tablaPedido");
+            vincularFiltro("buscarRecurrentes", "tablaRecurrentes");
+            vincularFiltro("buscarHistorial", "tablaHistorial");
+            vincularFiltro("buscarConteo", "tablaConteo");
 
             const btnSubir = document.getElementById("btnSubirExcel");
             const inputExcel = document.getElementById("inputExcelVentas");
-
-            btnSubir.addEventListener("click", () => inputExcel.click());
-            inputExcel.addEventListener("change", async () => {
+            btnSubir?.addEventListener("click", () => inputExcel.click());
+            inputExcel?.addEventListener("change", async () => {
                 if (!inputExcel.files.length) return;
                 const fd = new FormData();
                 fd.append("archivo", inputExcel.files[0]);
@@ -305,29 +525,16 @@
                     document.querySelectorAll("#tablaPedido tbody tr").forEach(r => r.classList.remove("table-active"));
                     tr.classList.add("table-active");
                 });
-
                 tr.addEventListener("dblclick", async () => {
                     const prod = tr.dataset.producto;
                     const cont = document.getElementById("contenidoDetalleProducto");
                     cont.innerHTML = "Consultando clientes...";
                     VetUI.abrirModal("modalDetalleProducto");
-
-                    const res = await VetUI.api(
-                        `/inventarios/api/producto-detalle?producto=${encodeURIComponent(prod)}&sucursal={{ sucursal_activa }}`
-                    );
+                    const res = await VetUI.api(`/inventarios/api/producto-detalle?producto=${encodeURIComponent(prod)}&sucursal={{ sucursal_activa }}`);
                     if (!res?.ok) return;
-
-                    let html = `<h4 class="mb-3">${VetUI.escapeHtml(res.producto)}</h4>`;
-                    html += `<div class="table-responsive"><table class="table table-sm vet-tabla">`;
-                    html += `<thead><tr><th>Cliente</th><th>Mascota</th><th class="text-center">Veces</th><th class="text-end">Total Uds</th><th>Fechas de compra</th></tr></thead><tbody>`;
+                    let html = `<h4 class="mb-3">${VetUI.escapeHtml(res.producto)}</h4><div class="table-responsive"><table class="table table-sm vet-tabla"><thead><tr><th>Cliente</th><th>Mascota</th><th class="text-center">Veces</th><th class="text-end">Total Uds</th><th>Fechas</th></tr></thead><tbody>`;
                     res.clientes.forEach(c => {
-                        html += `<tr>
-                            <td class="fw-medium">${VetUI.escapeHtml(c.cliente)}</td>
-                            <td>${VetUI.escapeHtml(c.mascota || "-")}</td>
-                            <td class="text-center"><span class="badge bg-azure-lt">${c.compras}</span></td>
-                            <td class="text-end">${c.unidades}</td>
-                            <td class="small text-muted">${VetUI.escapeHtml(c.fechas.join(", "))}</td>
-                        </tr>`;
+                        html += `<tr><td class="fw-medium">${VetUI.escapeHtml(c.cliente)}</td><td>${VetUI.escapeHtml(c.mascota || "-")}</td><td class="text-center"><span class="badge bg-azure-lt">${c.compras}</span></td><td class="text-end">${c.unidades}</td><td class="small text-muted">${VetUI.escapeHtml(c.fechas.join(", "))}</td></tr>`;
                     });
                     html += `</tbody></table></div>`;
                     cont.innerHTML = html;
@@ -336,18 +543,13 @@
 
             document.querySelectorAll(".btn-wa-recompra").forEach(btn => {
                 btn.addEventListener("click", async () => {
-                    const q = new URLSearchParams({
-                        cliente: btn.dataset.cliente,
-                        telefono: btn.dataset.telefono,
-                        mascota: btn.dataset.mascota,
-                        item: btn.dataset.item,
-                    });
+                    const q = new URLSearchParams({ cliente: btn.dataset.cliente, telefono: btn.dataset.telefono, mascota: btn.dataset.mascota, item: btn.dataset.item });
                     const res = await VetUI.api(`/inventarios/api/whatsapp-recompra?${q.toString()}`, {}, btn);
                     if (res?.ok && res.url) window.open(res.url, "_blank");
                 });
             });
 
-            document.getElementById("formConfigInv").addEventListener("submit", async (e) => {
+            document.getElementById("formConfigInv")?.addEventListener("submit", async (e) => {
                 e.preventDefault();
                 const data = Object.fromEntries(new FormData(e.target).entries());
                 const res = await VetUI.api("/inventarios/api/config", {
@@ -359,6 +561,201 @@
                     VetUI.toast(res.mensaje, "success");
                     VetUI.cerrarModal("modalConfigInv");
                     setTimeout(() => location.reload(), 600);
+                }
+            });
+
+            if (location.hash === "#tab-conteo") {
+                document.getElementById("btnTabConteo")?.click();
+                setTimeout(() => document.getElementById("inputEscaner")?.focus(), 250);
+            }
+
+            document.getElementById("formNuevaSesionConteo")?.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const res = await VetUI.api("/inventarios/conteo/nueva-sesion", { method: "POST", body: new FormData(e.target) });
+                if (res?.ok) {
+                    VetUI.toast(res.mensaje, "success");
+                    location.href = `/inventarios?sesion_id=${res.sesion_id}#tab-conteo`;
+                }
+            });
+
+            const sesionActivaId = "{{ conteo.activa.id if conteo.activa else '' }}";
+            const inputEscaner = document.getElementById("inputEscaner");
+            const feedbackEscaneo = document.getElementById("feedbackEscaneo");
+
+            document.getElementById("btnLimpiarSesionConteo")?.addEventListener("click", async () => {
+                if (!sesionActivaId) return;
+                if (!confirm("¿Ya descargaste el Excel para QVET? Esta acción limpiará la lista de memoria.")) return;
+                const res = await VetUI.api(`/inventarios/conteo/${sesionActivaId}`, { method: "DELETE" });
+                if (res?.ok) {
+                    VetUI.toast(res.mensaje, "success");
+                    location.href = "/inventarios#tab-conteo";
+                }
+            });
+
+            const beepOk = () => {
+                try {
+                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    const osc = ctx.createOscillator();
+                    osc.frequency.value = 880;
+                    osc.connect(ctx.destination);
+                    osc.start();
+                    setTimeout(() => { osc.stop(); ctx.close(); }, 90);
+                } catch (_) {}
+            };
+
+            const refrescarFilaUI = (linea) => {
+                const tr = document.getElementById(`linea-conteo-${linea.id}`);
+                if (!tr) return;
+                tr.classList.add("bg-green-lt");
+                tr.dataset.cant = linea.cantidad_inventario;
+                tr.dataset.cb = linea.codigo_barras || "";
+                tr.dataset.lote = linea.lote || "";
+                tr.dataset.cad = linea.caducidad || "";
+                tr.dataset.obs = linea.observaciones || "";
+                tr.querySelector(".col-fisico").textContent = linea.cantidad_inventario;
+                const claseDif = linea.diferencia === 0 ? "bg-green-lt" : (linea.diferencia < 0 ? "bg-red-lt" : "bg-azure-lt");
+                tr.querySelector(".col-dif").innerHTML = `<span class="badge ${claseDif}">${linea.diferencia}</span>`;
+                tr.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            };
+
+            const procesarCodigo = async (raw) => {
+                if (!sesionActivaId || !raw.trim()) return;
+                let multiplicador = 1;
+                let query = raw.trim();
+                if (query.includes("*")) {
+                    const partes = query.split("*");
+                    const mult = parseFloat(partes[0]);
+                    if (!isNaN(mult) && mult > 0) {
+                        multiplicador = mult;
+                        query = partes.slice(1).join("*").trim();
+                    }
+                }
+
+                const res = await VetUI.api("/inventarios/conteo/escanear", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ sesion_id: sesionActivaId, query, multiplicador }),
+                });
+
+                if (res?.no_encontrado) {
+                    VetUI.toast(`Código "${query}" no está en este Excel`, "warning");
+                    feedbackEscaneo.innerHTML = `<span class="text-danger fw-bold">No encontrado: ${VetUI.escapeHtml(query)}</span>`;
+                    return;
+                }
+
+                if (res?.requiere_seleccion) {
+                    const cont = document.getElementById("listaOpcionesLote");
+                    cont.innerHTML = "";
+                    res.opciones.forEach(op => {
+                        const btn = document.createElement("button");
+                        btn.type = "button";
+                        btn.className = "list-group-item list-group-item-action d-flex justify-content-between align-items-center";
+                        btn.innerHTML = `<div><div class="fw-bold">${VetUI.escapeHtml(op.descripcion)}</div><div class="small text-muted">Lote: ${VetUI.escapeHtml(op.lote || 'Sin lote')} · Cad: ${VetUI.escapeHtml(op.caducidad || 'N/A')}</div></div><span class="badge bg-primary-lt">Físico: ${op.cantidad_inventario} (+${res.multiplicador})</span>`;
+                        btn.onclick = async () => {
+                            const r2 = await VetUI.api(`/inventarios/conteo/linea/${op.id}`, {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ sesion_id: sesionActivaId, sumar: res.multiplicador }),
+                            });
+                            if (r2?.ok) {
+                                beepOk();
+                                refrescarFilaUI(r2.linea);
+                                VetUI.cerrarModal("modalElegirLote");
+                                inputEscaner?.focus();
+                            }
+                        };
+                        cont.appendChild(btn);
+                    });
+                    VetUI.abrirModal("modalElegirLote");
+                    return;
+                }
+
+                if (res?.ok && res.linea) {
+                    beepOk();
+                    refrescarFilaUI(res.linea);
+                    feedbackEscaneo.innerHTML = `<span class="text-success fw-bold">+${multiplicador} → ${VetUI.escapeHtml(res.linea.descripcion)} (Total: ${res.linea.cantidad_inventario})</span>`;
+                }
+            };
+
+            inputEscaner?.addEventListener("keydown", async (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    const val = inputEscaner.value;
+                    inputEscaner.value = "";
+                    await procesarCodigo(val);
+                }
+            });
+
+            let streamCamara = null;
+            let timerDetector = null;
+            let html5QrCode = null;
+            document.getElementById("btnCamaraEscaner")?.addEventListener("click", async () => {
+                if (!window.isSecureContext) {
+                    VetUI.toast("Abre la página con https:// para activar la cámara en vivo.", "warning");
+                    return;
+                }
+                const cont = document.getElementById("contenedorCamara");
+                cont.classList.remove("d-none");
+                html5QrCode = new Html5Qrcode("lectorQrHtml5");
+                let pausaHasta = 0;
+
+                try {
+                    await html5QrCode.start(
+                        { facingMode: "environment" },
+                        { fps: 12, qrbox: { width: 260, height: 130 } },
+                        async (codigoLeido) => {
+                            if (Date.now() < pausaHasta) return;
+                            pausaHasta = Date.now() + 1600;
+                            await procesarCodigo(codigoLeido);
+                        }
+                    );
+                } catch (err) {
+                    VetUI.toast("No se pudo acceder a la cámara. Revisa los permisos del navegador.", "danger");
+                    cont.classList.add("d-none");
+                }
+            });
+
+            document.getElementById("btnCerrarCamara")?.addEventListener("click", async () => {
+                if (html5QrCode) {
+                    await html5QrCode.stop();
+                    html5QrCode.clear();
+                    html5QrCode = null;
+                }
+                document.getElementById("contenedorCamara")?.classList.add("d-none");
+            });
+
+            document.querySelectorAll("#tablaConteo tbody tr.fila-conteo").forEach(tr => {
+                tr.addEventListener("dblclick", () => {
+                    document.getElementById("editLineaId").value = tr.dataset.id;
+                    document.getElementById("editLineaTitulo").textContent = tr.dataset.desc;
+                    document.getElementById("editLineaCant").value = tr.dataset.cant;
+                    document.getElementById("editLineaCb").value = tr.dataset.cb;
+                    document.getElementById("editLineaLote").value = tr.dataset.lote;
+                    document.getElementById("editLineaCad").value = tr.dataset.cad;
+                    document.getElementById("editLineaObs").value = tr.dataset.obs;
+                    VetUI.abrirModal("modalEditarLineaConteo");
+                });
+            });
+
+            document.getElementById("formEditarLineaConteo")?.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const id = document.getElementById("editLineaId").value;
+                const res = await VetUI.api(`/inventarios/conteo/linea/${id}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        sesion_id: sesionActivaId,
+                        cantidad: parseFloat(document.getElementById("editLineaCant").value) || 0,
+                        vincular_cb: document.getElementById("editLineaCb").value,
+                        lote: document.getElementById("editLineaLote").value,
+                        caducidad: document.getElementById("editLineaCad").value,
+                        observaciones: document.getElementById("editLineaObs").value,
+                    }),
+                });
+                if (res?.ok) {
+                    refrescarFilaUI(res.linea);
+                    VetUI.cerrarModal("modalEditarLineaConteo");
+                    VetUI.toast("Conteo actualizado", "success");
                 }
             });
         });
