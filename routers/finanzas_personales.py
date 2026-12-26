@@ -7,6 +7,13 @@ from shared.templates_shared import templates
 
 router = APIRouter(prefix="/finanzas_personales", tags=["finanzas personales"])
 
+def _proximo_viernes(d: date) -> date:
+    """Devuelve el próximo viernes estricto (si hoy es viernes, devuelve el de la siguiente semana)."""
+    dias = (4 - d.weekday()) % 7
+    if dias == 0:
+        dias = 7
+    return d + timedelta(days=dias)
+
 
 def _viernes_anterior_o_igual(d: date) -> date:
     """Devuelve el viernes (weekday == 4) inmediato anterior o igual a la fecha d."""
@@ -29,19 +36,35 @@ def _generar_calendario_apartados(
     num_pagos: int,
     fecha_inicio_str: str,
     dia_vencimiento: int | None = None,
+    fecha_base: date | None = None,
 ) -> list[tuple[int, str, str, float]]:
     """
     Devuelve lista de tuplas: (num_pago, fecha_vencimiento_iso, fecha_apartado_viernes_iso, monto_apartado)
     """
     filas = []
-    hoy = date.today()
+    hoy = fecha_base or date.today()
 
     if categoria == "pago_unico":
-        if not fecha_inicio_str:
+        if not fecha_inicio_str or saldo <= 0:
             return filas
         vence = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
         viernes_final = _viernes_anterior_o_igual(vence)
-        filas.append((1, vence.isoformat(), viernes_final.isoformat(), round(saldo, 2)))
+        viernes_inicio = _proximo_viernes(hoy)
+
+        viernes_lista = []
+        actual = viernes_inicio
+        while actual <= viernes_final:
+            viernes_lista.append(actual)
+            actual += timedelta(days=7)
+
+        if not viernes_lista:
+            viernes_lista = [viernes_final]
+
+        total_v = len(viernes_lista)
+        parte = round(saldo / total_v, 2)
+        for idx_v, v_dt in enumerate(viernes_lista):
+            monto_v = round(saldo - parte * (total_v - 1), 2) if idx_v == total_v - 1 else parte
+            filas.append((idx_v + 1, vence.isoformat(), v_dt.isoformat(), monto_v))
         return filas
 
     if categoria == "tarjeta":
@@ -110,7 +133,16 @@ def _generar_calendario_apartados(
 
 @router.get("", response_class=HTMLResponse)
 async def vista_finanzas_personales(request: Request):
+    # Obtener la fecha máxima de vencimiento real registrada en fp_cuotas por cada cuenta
     with get_conn() as conn:
+        ultimas_fechas = {
+            r["cuenta_id"]: r["max_fecha"]
+            for r in conn.execute("""
+                SELECT cuenta_id, MAX(fecha_vencimiento) AS max_fecha
+                FROM fp_cuotas
+                GROUP BY cuenta_id
+            """).fetchall()
+        }
         cfg = dict(conn.execute("SELECT * FROM fp_config WHERE id = 1").fetchone())
         cuentas = [
             dict(c)
@@ -131,7 +163,6 @@ async def vista_finanzas_personales(request: Request):
                 LIMIT 200
             """).fetchall()
         ]
-
         pagados = [
             dict(q)
             for q in conn.execute("""
@@ -154,7 +185,57 @@ async def vista_finanzas_personales(request: Request):
         if c["estado"] in ("activa", "congelada") and c["categoria"] in ("prestamo", "convenio")
     )
 
-    # Agrupar por viernes de apartado y sumar el bono en el primer viernes de cada mes
+    # Préstamos y convenios con fecha de término calculada y ordenados del primero al último
+    cuentas_prestamos = []
+    for c in cuentas:
+        if c["categoria"] not in ("prestamo", "convenio"):
+            continue
+        item = dict(c)
+        fecha_fin = ultimas_fechas.get(c["id"]) or ""
+
+        if not fecha_fin and c["fecha_primer_pago"]:
+            try:
+                f_ini = datetime.strptime(c["fecha_primer_pago"][:10], "%Y-%m-%d").date()
+                n = max(1, int(c["num_pagos"] or 1))
+                freq = (c["frecuencia"] or "semanal").lower()
+                if freq == "semanal":
+                    f_fin = f_ini + timedelta(days=7 * (n - 1))
+                elif freq == "quincenal":
+                    f_fin = f_ini + timedelta(days=14 * (n - 1))
+                elif freq == "mensual":
+                    f_fin = _sumar_meses(f_ini, n - 1)
+                else:
+                    f_fin = f_ini
+                fecha_fin = f_fin.isoformat()
+            except ValueError:
+                pass
+
+        item["fecha_fin"] = fecha_fin
+        cuentas_prestamos.append(item)
+
+    cuentas_prestamos.sort(
+        key=lambda x: (
+            0 if x["estado"] == "activa" else 1,
+            x["fecha_fin"] if x["fecha_fin"] else "9999-12-31",
+        )
+    )
+
+    # Extras ordenados del vencimiento más próximo al más lejano
+    cuentas_extras = sorted(
+        [c for c in cuentas if c["categoria"] == "pago_unico"],
+        key=lambda x: (
+            0 if x["estado"] == "activa" else 1,
+            x["fecha_primer_pago"] if x["fecha_primer_pago"] else "9999-12-31",
+        ),
+    )
+
+    # Tarjetas ordenadas por día de vencimiento
+    cuentas_tc = sorted(
+        [c for c in cuentas if c["categoria"] == "tarjeta"],
+        key=lambda x: (0 if x["estado"] == "activa" else 1, int(x["dia_vencimiento"] or 99)),
+    )
+
+    # Agrupar apartados por viernes de nómina y sumar bono en la semana configurada
     semanas_map = {}
     for item in apartados:
         f_ap = item["fecha_apartado"]
@@ -179,9 +260,10 @@ async def vista_finanzas_personales(request: Request):
         "activo": "finanzas_personales",
         "cfg": cfg,
         "cuentas": cuentas,
-        "cuentas_tc": [c for c in cuentas if c["categoria"] == "tarjeta"],
-        "cuentas_extras": [c for c in cuentas if c["categoria"] == "pago_unico"],
-        "cuentas_prestamos": [c for c in cuentas if c["categoria"] in ("prestamo", "convenio")],
+        "cuentas_tc": cuentas_tc,
+        "cuentas_extras": cuentas_extras,
+        "cuentas_prestamos": cuentas_prestamos,
+        "pagados": pagados,
         "semanas": semanas,
         "resumen": {
             "total_activa": total_activa,
@@ -189,7 +271,6 @@ async def vista_finanzas_personales(request: Request):
             "total_extras": total_extras,
             "total_prestamos": total_prestamos,
         },
-        "pagados": pagados,
     })
 
 
@@ -222,7 +303,15 @@ async def guardar_cuenta(request: Request):
         notas = (data.get("notas") or "").strip()
 
         with get_conn() as conn:
+            fecha_base = date.today()
             if cuenta_id:
+                row_orig = conn.execute("SELECT creado_en FROM fp_cuentas WHERE id = ?", (int(cuenta_id),)).fetchone()
+                if row_orig and row_orig["creado_en"]:
+                    try:
+                        fecha_base = datetime.strptime(row_orig["creado_en"][:10], "%Y-%m-%d").date()
+                    except ValueError:
+                        pass
+
                 conn.execute("""
                     UPDATE fp_cuentas
                     SET nombre=?, categoria=?, saldo_pendiente=?, cuota_referencia=?,
@@ -248,7 +337,7 @@ async def guardar_cuenta(request: Request):
 
             if estado == "activa":
                 programacion = _generar_calendario_apartados(
-                    categoria, saldo, cuota, frecuencia, num_pagos, fecha_primer_pago, dia_vencimiento # type: ignore
+                    categoria, saldo, cuota, frecuencia, num_pagos, fecha_primer_pago, dia_vencimiento, fecha_base # type: ignore
                 )
                 for num_p, f_vence, f_apart, mto in programacion:
                     conn.execute("""
@@ -328,3 +417,48 @@ async def api_guardar_config_fp(request: Request):
         ))
         conn.commit()
     return {"ok": True}
+
+
+@router.delete("/cuentas/{cuenta_id}")
+async def eliminar_cuenta(cuenta_id: int):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM fp_cuotas WHERE cuenta_id = ?", (cuenta_id,))
+        conn.execute("DELETE FROM fp_cuentas WHERE id = ?", (cuenta_id,))
+        conn.commit()
+    return {"ok": True}
+
+
+@router.post("/recalcular")
+async def recalcular_todos_apartados():
+    with get_conn() as conn:
+        cuentas = conn.execute("SELECT * FROM fp_cuentas WHERE estado = 'activa'").fetchall()
+        conn.execute("DELETE FROM fp_cuotas WHERE pagado = 0")
+        total_generados = 0
+
+        for c in cuentas:
+            fecha_base = date.today()
+            if c["creado_en"]:
+                try:
+                    fecha_base = datetime.strptime(c["creado_en"][:10], "%Y-%m-%d").date()
+                except ValueError:
+                    pass
+
+            programacion = _generar_calendario_apartados(
+                c["categoria"],
+                float(c["saldo_pendiente"] or 0),
+                float(c["cuota_referencia"] or 0),
+                c["frecuencia"] or "semanal",
+                int(c["num_pagos"] or 1),
+                c["fecha_primer_pago"] or "",
+                c["dia_vencimiento"],
+                fecha_base,
+            )
+            for num_p, f_vence, f_apart, mto in programacion:
+                conn.execute("""
+                    INSERT INTO fp_cuotas (cuenta_id, num_pago, fecha_vencimiento, fecha_apartado, monto, pagado)
+                    VALUES (?, ?, ?, ?, ?, 0)
+                """, (c["id"], num_p, f_vence, f_apart, mto))
+                total_generados += 1
+
+        conn.commit()
+    return {"ok": True, "generados": total_generados}

@@ -32,6 +32,9 @@ EGRESOS_CAMPOS = {
 }
 CAMPOS_VALIDOS = set(CAMPOS_CAPTURA) | {"por_cobrar", "observaciones"}
 SUCURSALES = ["Baalak", "Prado"]
+INGRESOS_CAMPOS = {
+    "efectivo_depositado", "tarjeta_debito", "tarjeta_credito", "transferencia",
+}
 
 
 def _formatear_obs_celda(campo: str, subcampo: str | None, valor_str: str, obs_texto: str) -> str:
@@ -52,7 +55,7 @@ def _regenerar_observaciones(obs_celdas: dict, dia: dict) -> str:
     if manual:
         lineas.append(manual)
     for key, texto in obs_celdas.items():
-        if key == "__manual__" or not texto:
+        if key in ("__manual__", "__cajas__") or not texto:
             continue
         campo, sub = key.split(":", 1) if ":" in key else (key, None)
         valor = (dia.get("por_cobrar") or {}).get(sub, "") if campo == "por_cobrar" and sub else dia.get(campo, "")
@@ -224,11 +227,19 @@ async def actualizar(request: Request):
     valor = str(body.get("valor", ""))
     subcampo = body.get("subcampo")
     obs_texto = (body.get("obs") or "").strip()
+    val_clinica = str(body.get("clinica") or "").strip()
+    val_tienda = str(body.get("tienda") or "").strip()
 
     if sucursal not in SUCURSALES:
         raise HTTPException(400, "Sucursal inválida")
     if campo not in CAMPOS_VALIDOS:
         raise HTTPException(400, "Campo inválido")
+
+    # Si es un campo de ingreso y vienen separados Clínica / Tienda, armar la expresión suma
+    tiene_cajas = campo in INGRESOS_CAMPOS and ("clinica" in body or "tienda" in body)
+    if tiene_cajas:
+        partes_expr = [x for x in (val_clinica, val_tienda) if x]
+        valor = "+".join(partes_expr)
 
     conn = get_conn()
     try:
@@ -238,6 +249,14 @@ async def actualizar(request: Request):
         conn.execute("INSERT OR IGNORE INTO cortes_diarios (fecha, sucursal) VALUES (?, ?)", (fecha, sucursal))
         row = conn.execute("SELECT * FROM cortes_diarios WHERE fecha=? AND sucursal=?", (fecha, sucursal)).fetchone()
         obs_celdas = _cargar_obs_celdas(row)
+
+        if tiene_cajas:
+            cajas_map = obs_celdas.get("__cajas__") or {}
+            if val_clinica or val_tienda:
+                cajas_map[campo] = {"clinica": val_clinica, "tienda": val_tienda}
+            else:
+                cajas_map.pop(campo, None)
+            obs_celdas["__cajas__"] = cajas_map
 
         if campo == "observaciones":
             obs_celdas["__manual__"] = valor

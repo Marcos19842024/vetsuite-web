@@ -105,13 +105,30 @@
 {% call ui.modal("modal-celda", "Capturar monto", "sm") %}
     <form id="form-celda" class="row g-2">
         <div class="col-12">
-            <label class="form-label small fw-bold">Monto o suma (ej. 1200+350)</label>
-            <input type="text" id="inp-celda-valor" class="form-control form-control-sm" autocomplete="off">
+            <div class="fw-bold small text-primary mb-1" id="modal-celda-titulo"></div>
         </div>
+
+        <div id="wrap-cajas-ingreso" class="col-12 row g-2 d-none m-0 p-0">
+            <div class="col-6">
+                <label class="form-label small fw-bold text-primary">Caja Clínica</label>
+                <input type="text" inputmode="decimal" id="inp-caja-clinica" placeholder="0.00" class="form-control form-control-sm">
+            </div>
+            <div class="col-6">
+                <label class="form-label small fw-bold text-success">Caja Tienda</label>
+                <input type="text" inputmode="decimal" id="inp-caja-tienda" placeholder="0.00" class="form-control form-control-sm">
+            </div>
+        </div>
+
+        <div class="col-12" id="wrap-celda-valor">
+            <label class="form-label small fw-bold">Monto o suma (ej. 1200+350)</label>
+            <input type="text" id="inp-celda-valor" placeholder="0.00" class="form-control form-control-sm">
+        </div>
+
         <div class="col-12 d-none" id="wrap-celda-obs">
             <label class="form-label small">Detalle para observaciones (opcional)</label>
-            <input type="text" id="inp-celda-obs" class="form-control form-control-sm">
+            <input type="text" id="inp-celda-obs" placeholder="Concepto o detalle..." class="form-control form-control-sm">
         </div>
+
         <div class="col-12 d-flex justify-content-end gap-2 mt-3">
             <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-guardar-celda">Guardar</button>
         </div>
@@ -129,6 +146,9 @@ const DIAS = {{ dias | tojson }};
 let sucActiva = "{{ sucursales[0] }}";
 let tabCorteActiva = "ingresos";
 let payload = null;
+let celdaEditando = null;
+
+const CAMPOS_INGRESO_CS = new Set(["efectivo_depositado", "tarjeta_debito", "tarjeta_credito", "transferencia"]);
 
 const FILAS_CONFIG = [
     { tipo: "seccion", titulo: "Ingresos", tab: "ingresos" },
@@ -274,11 +294,17 @@ function actualizarEncabezadoYTabla() {
             const tipoCampo = f.tipo === "pc" ? "por_cobrar" : f.key;
             const sub = f.tipo === "pc" ? f.key : "";
             const obsCelda = (d.obs_celdas || {})[f.tipo === "pc" ? `por_cobrar:${f.key}` : f.key] || "";
+            const cajas = (d.obs_celdas && d.obs_celdas.__cajas__ && d.obs_celdas.__cajas__[f.key]) || null;
 
-            const tieneOperacion = typeof raw === "string" && /[+\-*/()]/.test(raw);
             const partesTooltip = [];
-            if (tieneOperacion) partesTooltip.push(`Operación: ${raw}`);
+            if (CAMPOS_INGRESO_CS.has(f.key) && cajas && (cajas.clinica || cajas.tienda)) {
+                if (cajas.clinica) partesTooltip.push(`Clínica: $${cajas.clinica}`);
+                if (cajas.tienda) partesTooltip.push(`Tienda: $${cajas.tienda}`);
+            } else if (typeof raw === "string" && /[+\-*/()]/.test(raw)) {
+                partesTooltip.push(`Operación: ${raw}`);
+            }
             if (obsCelda) partesTooltip.push(`Nota: ${obsCelda}`);
+
             const tooltipAttr = partesTooltip.length ? `title="${VetUI.escapeHtml(partesTooltip.join(" | "))}"` : "";
             const indicadorDetalle = partesTooltip.length ? `<span class="text-primary me-1" style="font-size:0.65rem;">●</span>` : "";
 
@@ -337,22 +363,47 @@ tbodyCorteEl?.addEventListener("dblclick", (e) => {
     abrirEditorCelda(dia, campo, sub, raw, obs === "1", label);
 });
 
-let celdaEditando = null;
-
 function abrirEditorCelda(dia, campo, sub, valorActual, admiteObs, label) {
     celdaEditando = { dia, campo, sub };
     document.getElementById("modal-celda-titulo").textContent = `${label} (${dia})`;
+
+    const esIngreso = CAMPOS_INGRESO_CS.has(campo);
+    const wrapCajas = document.getElementById("wrap-cajas-ingreso");
+    const wrapValor = document.getElementById("wrap-celda-valor");
     const inpValor = document.getElementById("inp-celda-valor");
     const wrapObs = document.getElementById("wrap-celda-obs");
     const inpObs = document.getElementById("inp-celda-obs");
 
+    wrapCajas?.classList.toggle("d-none", !esIngreso);
+    wrapValor?.classList.toggle("d-none", esIngreso);
+
+    if (esIngreso) {
+        const d = payload.datos[sucActiva][dia] || {};
+        const cajas = (d.obs_celdas && d.obs_celdas.__cajas__ && d.obs_celdas.__cajas__[campo]) || null;
+        const inpClin = document.getElementById("inp-caja-clinica");
+        const inpTda = document.getElementById("inp-caja-tienda");
+        if (cajas) {
+            inpClin.value = cajas.clinica || "";
+            inpTda.value = cajas.tienda || "";
+        } else {
+            const partes = String(valorActual || "").split("+").map((s) => s.trim()).filter(Boolean);
+            inpClin.value = partes[0] || "";
+            inpTda.value = partes.slice(1).join("+") || "";
+        }
+        wrapObs?.classList.add("d-none");
+        inpObs.value = "";
+        VetUI.abrirModal("modal-celda");
+        setTimeout(() => { inpClin.focus(); inpClin.select(); }, 30);
+        return;
+    }
+
     inpValor.value = valorActual || "";
     if (admiteObs) {
-        wrapObs.classList.remove("d-none");
+        wrapObs?.classList.remove("d-none");
         const claveObs = campo === "por_cobrar" ? `por_cobrar:${sub}` : campo;
         inpObs.value = (payload.datos[sucActiva][dia].obs_celdas || {})[claveObs] || "";
     } else {
-        wrapObs.classList.add("d-none");
+        wrapObs?.classList.add("d-none");
         inpObs.value = "";
     }
 
@@ -364,21 +415,29 @@ document.getElementById("form-celda")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!celdaEditando) return;
     const btn = document.getElementById("btn-guardar-celda");
+    const esIngreso = CAMPOS_INGRESO_CS.has(celdaEditando.campo);
+
+    const bodyPayload = {
+        anio: ANIO,
+        semana: SEMANA,
+        sucursal: sucActiva,
+        fecha: celdaEditando.dia,
+        campo: celdaEditando.campo,
+        subcampo: celdaEditando.sub,
+        valor: document.getElementById("inp-celda-valor").value,
+        obs: document.getElementById("inp-celda-obs").value,
+    };
+
+    if (esIngreso) {
+        bodyPayload.clinica = document.getElementById("inp-caja-clinica").value.trim();
+        bodyPayload.tienda = document.getElementById("inp-caja-tienda").value.trim();
+    }
+
     try {
         await VetUI.api("/corte_semanal/actualizar", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                anio: ANIO,
-                semana: SEMANA,
-                sucursal: sucActiva,
-                fecha: celdaEditando.dia,
-                campo: celdaEditando.campo,
-                subcampo: celdaEditando.sub,
-                valor: document.getElementById("inp-celda-valor").value,
-                obs: document.getElementById("inp-celda-obs").value,
-            }),
-
+            body: JSON.stringify(bodyPayload),
         }, btn);
         VetUI.cerrarModal("modal-celda");
         await cargarDatosCorte();
