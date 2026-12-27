@@ -238,13 +238,18 @@
                                 <a href="/inventarios/conteo/{{ conteo.activa.id }}/exportar" class="btn btn-outline-success btn-sm">
                                     <i class="ti ti-download me-1"></i> Descargar Excel QVET
                                 </a>
+                                <button type="button" class="btn btn-outline-primary btn-sm" id="btnEnviarApp">
+                                    <i class="ti ti-device-mobile-up me-1"></i> Enviar a App
+                                </button>
+                                <button type="button" class="btn btn-outline-info btn-sm" id="btnTraerApp">
+                                    <i class="ti ti-device-mobile-down me-1"></i> Traer de App
+                                </button>
                                 <button type="button" class="btn btn-outline-danger btn-sm" id="btnLimpiarSesionConteo">
                                     <i class="ti ti-trash me-1"></i> Finalizar y Limpiar
                                 </button>
                             </div>
                         {% endif %}
                     </div>
-
                     {% if conteo.activa %}
                         <div class="row g-2 align-items-center mt-1">
                             <div class="col-12 col-md-8">
@@ -253,21 +258,12 @@
                                     <input type="text" id="inputEscaner" class="form-control form-control-lg"
                                         placeholder="Escanea código de barras, código QVET o escribe producto (ej. 5*7501051138559)..."
                                         autocomplete="off">
-                                    <button type="button" class="btn btn-outline-primary" id="btnCamaraEscaner" title="Escanear con cámara del celular">
-                                        <i class="ti ti-camera"></i>
-                                    </button>
                                 </div>
                             </div>
                             <div class="col-12 col-md-4">
                                 <div id="feedbackEscaneo" class="small text-muted">
                                     Listo para escanear · Usa <code>5*código</code> para sumar 5 unidades.
                                 </div>
-                            </div>
-                        </div>
-                        <div id="contenedorCamara" class="d-none mt-2 text-center">
-                            <div id="lectorQrHtml5" style="max-width: 340px; margin: 0 auto;"></div>
-                            <div class="mt-1">
-                                <button type="button" class="btn btn-outline-danger btn-sm" id="btnCerrarCamara">Cerrar cámara</button>
                             </div>
                         </div>
                     {% endif %}
@@ -481,7 +477,6 @@
 {% endblock %}
 
 {% block scripts %}
-    <script src="/static/vendor/html5-qrcode.min.js"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             const vincularFiltro = (inputId, tablaId) => {
@@ -592,6 +587,21 @@
                 }
             });
 
+            document.getElementById("btnEnviarApp")?.addEventListener("click", async (e) => {
+                if (!sesionActivaId) return;
+                const res = await VetUI.api(`/inventarios/conteo/${sesionActivaId}/enviar-app`, { method: "POST" }, e.currentTarget);
+                if (res?.ok) VetUI.toast(res.mensaje, "success");
+            });
+
+            document.getElementById("btnTraerApp")?.addEventListener("click", async (e) => {
+                if (!sesionActivaId) return;
+                const res = await VetUI.api(`/inventarios/conteo/${sesionActivaId}/traer-app`, { method: "POST" }, e.currentTarget);
+                if (res?.ok) {
+                VetUI.toast(res.mensaje, "success");
+                setTimeout(() => location.reload(), 700);
+                }
+            });
+
             const beepOk = () => {
                 try {
                     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -688,41 +698,6 @@
 
             let streamCamara = null;
             let timerDetector = null;
-            let html5QrCode = null;
-            document.getElementById("btnCamaraEscaner")?.addEventListener("click", async () => {
-                if (!window.isSecureContext) {
-                    VetUI.toast("Abre la página con https:// para activar la cámara en vivo.", "warning");
-                    return;
-                }
-                const cont = document.getElementById("contenedorCamara");
-                cont.classList.remove("d-none");
-                html5QrCode = new Html5Qrcode("lectorQrHtml5");
-                let pausaHasta = 0;
-
-                try {
-                    await html5QrCode.start(
-                        { facingMode: "environment" },
-                        { fps: 12, qrbox: { width: 260, height: 130 } },
-                        async (codigoLeido) => {
-                            if (Date.now() < pausaHasta) return;
-                            pausaHasta = Date.now() + 1600;
-                            await procesarCodigo(codigoLeido);
-                        }
-                    );
-                } catch (err) {
-                    VetUI.toast("No se pudo acceder a la cámara. Revisa los permisos del navegador.", "danger");
-                    cont.classList.add("d-none");
-                }
-            });
-
-            document.getElementById("btnCerrarCamara")?.addEventListener("click", async () => {
-                if (html5QrCode) {
-                    await html5QrCode.stop();
-                    html5QrCode.clear();
-                    html5QrCode = null;
-                }
-                document.getElementById("contenedorCamara")?.classList.add("d-none");
-            });
 
             document.querySelectorAll("#tablaConteo tbody tr.fila-conteo").forEach(tr => {
                 tr.addEventListener("dblclick", () => {

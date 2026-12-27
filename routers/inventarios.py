@@ -22,6 +22,11 @@ from core.inventarios.conteo_fisico import (
     exportar_excel_qvet_conteo,
     cerrar_y_limpiar_sesion
 )
+from core.inventarios.conteo_supabase import (
+    publicar_sesion_a_supabase,
+    sincronizar_desde_supabase,
+    eliminar_sesion_supabase,
+)
 
 router = APIRouter(prefix="/inventarios", tags=["Inventarios"])
 
@@ -164,4 +169,13 @@ async def descargar_excel_conteo(sesion_id: str):
 @router.delete("/conteo/{sesion_id}")
 async def api_cerrar_sesion_conteo(sesion_id: str):
     cerrar_y_limpiar_sesion(sesion_id)
+    await eliminar_sesion_supabase(sesion_id)
     return {"ok": True, "mensaje": "Lista eliminada de memoria. Catálogo de códigos conservado."}
+
+@router.post("/conteo/{sesion_id}/enviar-app")
+async def api_enviar_conteo_app(sesion_id: str):
+    return await publicar_sesion_a_supabase(sesion_id)
+
+@router.post("/conteo/{sesion_id}/traer-app")
+async def api_traer_conteo_app(sesion_id: str):
+    return await sincronizar_desde_supabase(sesion_id)
