@@ -293,6 +293,53 @@ async def resetear_todo_cpc(request: Request):
         conn.close()
 
 
+@router.get("/pdf-colaboradores")
+def pdf_deudas_colaboradores(ids: str = ""):
+    ids_lista = [int(x) for x in ids.split(",") if x.strip().isdigit()]
+    conn = get_conn()
+    try:
+        if ids_lista:
+            placeholders = ",".join("?" for _ in ids_lista)
+            clientes = conn.execute(
+                f"""SELECT * FROM cpc_clientes
+                    WHERE id IN ({placeholders})
+                    ORDER BY nombre COLLATE NOCASE ASC""",
+                ids_lista,
+            ).fetchall()
+        else:
+            clientes = conn.execute(
+                """SELECT * FROM cpc_clientes
+                   WHERE (estado = 'colaborador' OR es_colaborador = 1) AND saldo > 0
+                   ORDER BY nombre COLLATE NOCASE ASC"""
+            ).fetchall()
+
+        if not clientes:
+            raise HTTPException(404, "No hay colaboradores seleccionados con adeudo.")
+
+        datos_pdf = []
+        for c in clientes:
+            c_dict = _fila_cliente_a_dict(c)
+            albs = [
+                dict(a) for a in conn.execute(
+                    """SELECT * FROM cpc_albaranes
+                       WHERE cpc_cliente_id = ? AND deuda > 0
+                       ORDER BY fecha_albaran ASC""",
+                    (c_dict["id"],),
+                ).fetchall()
+            ]
+            datos_pdf.append({"cliente": c_dict, "albaranes": albs})
+    finally:
+        conn.close()
+
+    buf = generar_pdf_deudas_colaboradores(datos_pdf)
+    nombre = f"CPC_Colaboradores_{date.today().isoformat()}.pdf"
+    return StreamingResponse(
+        buf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{nombre}"', "Cache-Control": "no-store"},
+    )
+
+
 @router.get("/{cid}")
 def detalle(cid: int):
     conn = get_conn()
@@ -772,50 +819,3 @@ async def whatsapp_enviado(cid: int, request: Request):
         return JSONResponse({"ok": True})
     finally:
         conn.close()
-
-
-@router.get("/pdf-colaboradores")
-def pdf_deudas_colaboradores(ids: str = ""):
-    ids_lista = [int(x) for x in ids.split(",") if x.strip().isdigit()]
-    conn = get_conn()
-    try:
-        if ids_lista:
-            placeholders = ",".join("?" for _ in ids_lista)
-            clientes = conn.execute(
-                f"""SELECT * FROM cpc_clientes
-                    WHERE id IN ({placeholders})
-                    ORDER BY nombre COLLATE NOCASE ASC""",
-                ids_lista,
-            ).fetchall()
-        else:
-            clientes = conn.execute(
-                """SELECT * FROM cpc_clientes
-                   WHERE (estado = 'colaborador' OR es_colaborador = 1) AND saldo > 0
-                   ORDER BY nombre COLLATE NOCASE ASC"""
-            ).fetchall()
-
-        if not clientes:
-            raise HTTPException(404, "No hay colaboradores seleccionados con adeudo.")
-
-        datos_pdf = []
-        for c in clientes:
-            c_dict = _fila_cliente_a_dict(c)
-            albs = [
-                dict(a) for a in conn.execute(
-                    """SELECT * FROM cpc_albaranes
-                       WHERE cpc_cliente_id = ? AND deuda > 0
-                       ORDER BY fecha_albaran ASC""",
-                    (c_dict["id"],),
-                ).fetchall()
-            ]
-            datos_pdf.append({"cliente": c_dict, "albaranes": albs})
-    finally:
-        conn.close()
-
-    buf = generar_pdf_deudas_colaboradores(datos_pdf)
-    nombre = f"CPC_Colaboradores_{date.today().isoformat()}.pdf"
-    return StreamingResponse(
-        buf,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{nombre}"', "Cache-Control": "no-store"},
-    )
