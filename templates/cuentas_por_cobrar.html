@@ -18,8 +18,10 @@
 
     <div class="vet-toolbar-grupo">
         {% set items_mas = [
+            {"texto": "PDF Colaboradores", "icono": "ti-file-type-pdf", "onclick": "abrirModalPdfColaboradoresCpc()"},
             {"texto": "Reverificar convenios", "icono": "ti-arrows-exchange", "onclick": "reverificarConveniosCpc()"},
             {"texto": "Limpiar registros basura", "icono": "ti-trash", "onclick": "limpiarBasuraCpc()"},
+            {"texto": "Resetear registros", "icono": "ti-trash-x", "onclick": "resetearTodoCpc()", "clase": "text-danger"},
         ] %}
         {{ ui.menu_mas(items_mas) }}
     </div>
@@ -98,13 +100,21 @@
 </div>
 
 {% call ui.modal("modal-importar-cpc", "Importar reporte de deuda QVET (.xlsx)", "sm") %}
-    <form id="form-importar-cpc" enctype="multipart/form-data" class="row g-2">
+    <form id="form-importar-cpc" class="row g-2">
         <div class="col-12">
+            <label class="form-label small fw-bold">Tipo de reporte QVET *</label>
+            <select name="modo" id="cpc-modo-import" class="form-select form-select-sm">
+                <option value="completo">Corte completo de sucursal (concilia pagados)</option>
+                <option value="parcial">Carga parcial / Histórica / Un cliente (no borra otros)</option>
+            </select>
+            <div class="form-text small">Usa <strong>Carga parcial</strong> cuando subas el historial de un solo colaborador o años anteriores.</div>
+        </div>
+        <div class="col-12 mt-2">
             <label class="form-label small fw-bold">Archivo Excel exportado de QVET *</label>
             <input type="file" name="archivo" accept=".xlsx" required class="form-control form-control-sm">
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 mt-3">
-            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-submit-importar">Importar</button>
+            <button type="submit" class="btn btn-sm btn-outline-primary" id="btn-confirmar-import-cpc">Importar</button>
         </div>
     </form>
 {% endcall %}
@@ -126,6 +136,28 @@
         <div class="d-flex justify-content-end gap-2 pt-2 border-top">
             <button type="button" class="btn btn-sm btn-outline-success" onclick="confirmarEnvioEstadoCuentaCpc(this)">
                 <i class="ti ti-brand-whatsapp me-1"></i>Abrir WhatsApp y registrar
+            </button>
+        </div>
+    </div>
+{% endcall %}
+
+{% call ui.modal("modal-pdf-colaboradores-cpc", "Exportar Adeudos de Colaboradores (PDF)", "lg") %}
+    <div class="row g-2">
+        <div class="col-12 d-flex justify-content-between align-items-center">
+            <span class="small fw-bold text-primary">Selecciona los colaboradores a incluir en el PDF:</span>
+            <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-outline-secondary py-0 px-2" onclick="marcarTodosColabCpc(true)">Todos</button>
+                <button type="button" class="btn btn-outline-secondary py-0 px-2" onclick="marcarTodosColabCpc(false)">Ninguno</button>
+            </div>
+        </div>
+        <div class="col-12">
+            <div id="lista-check-colab-cpc" class="border rounded p-2 bg-light d-flex flex-column gap-1" style="max-height: 55vh; overflow-y: auto;">
+                <div class="text-muted small text-center py-3">Cargando colaboradores...</div>
+            </div>
+        </div>
+        <div class="col-12 d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="generarPdfColaboradoresCpc()">
+                <i class="ti ti-printer me-1"></i>Generar PDF
             </button>
         </div>
     </div>
@@ -319,7 +351,12 @@ async function abrirDetalleCpc(cid) {
             </div>
 
             <div class="col-md-7">
-                <div class="fw-bold small mb-1">Albaranes pendientes (${data.albaranes.length})</div>
+                <div class="col-12 d-flex justify-content-between align-items-center gap-2 mt-2">
+                    <div class="fw-bold small mb-1">Albaranes pendientes (${data.albaranes.length})</div>
+                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 mb-2 ml-4" onclick="limpiarAlbaranesClienteCpc(${c.id})" title="Borrar albaranes cargados de este cliente para reimportar limpio">
+                        <i class="ti ti-trash me-1"></i>Reiniciar albaranes
+                    </button>
+                </div>
                 <div class="table-responsive border rounded mb-3" style="max-height: 210px;">
                     <table class="table table-sm vet-tabla">
                         <thead><tr><th>Albarán</th><th>Fecha</th><th>Paciente</th><th class="text-end">Total</th><th class="text-end">Cobrado</th><th class="text-end">Deuda</th></tr></thead>
@@ -574,6 +611,80 @@ async function confirmarEnvioEstadoCuentaCpc(btn) {
     }
 }
 
+async function limpiarAlbaranesClienteCpc(cid) {
+    if (!confirm("¿Borrar los albaranes actuales de este cliente para volver a subir su Excel limpio desde QVET?")) return;
+    try {
+        const res = await VetUI.api(`/cuentas_por_cobrar/${cid}/limpiar-albaranes`, { method: "POST" });
+        if (!res || !res.ok) return;
+        VetUI.toast("Albaranes eliminados. Ya puedes importar su lista limpia en modo 'Carga parcial'.", "ok", 4000);
+        if (typeof verDetalleCpc === "function") await verDetalleCpc(cid);
+        if (typeof cargarDatosCpc === "function") await cargarDatosCpc();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+async function abrirModalPdfColaboradoresCpc() {
+    VetUI.cerrarMenusMas?.();
+    VetUI.abrirModal("modal-pdf-colaboradores-cpc");
+    const cont = document.getElementById("lista-check-colab-cpc");
+    cont.innerHTML = `<div class="text-muted small text-center py-3">Cargando colaboradores...</div>`;
+    try {
+        const res = await VetUI.api("/cuentas_por_cobrar/datos?estado=colaborador");
+        const colabs = (res && res.filas) || [];
+        if (!colabs.length) {
+            cont.innerHTML = `<div class="text-muted small text-center py-3">No hay clientes clasificados como Colaborador.</div>`;
+            return;
+        }
+        cont.innerHTML = colabs.map((c) => {
+            const tieneDeuda = Number(c.saldo || 0) > 0.01;
+            return `<label class="d-flex justify-content-between align-items-center mb-0 py-1 px-2 bg-white border rounded" style="cursor:pointer;">
+                <span class="d-flex align-items-center gap-2">
+                    <input class="form-check-input chk-pdf-colab-cpc m-0" type="checkbox" value="${c.id}" ${tieneDeuda ? "checked" : ""}>
+                    <span class="fw-semibold small">${VetUI.escapeHtml(c.nombre)}</span>
+                </span>
+                <span class="badge ${tieneDeuda ? "bg-danger-lt text-danger" : "bg-secondary-lt text-secondary"}">${VetUI.fmtMonto(c.saldo)}</span>
+            </label>`;
+        }).join("");
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
+
+function marcarTodosColabCpc(estado) {
+    document.querySelectorAll(".chk-pdf-colab-cpc").forEach((chk) => { chk.checked = estado; });
+}
+
+function generarPdfColaboradoresCpc() {
+    const ids = [...document.querySelectorAll(".chk-pdf-colab-cpc:checked")].map((c) => c.value);
+    if (!ids.length) {
+        return VetUI.toast("Selecciona al menos un colaborador.", "warn");
+    }
+    VetUI.cerrarModal("modal-pdf-colaboradores-cpc");
+    window.open(`/cuentas_por_cobrar/pdf-colaboradores?ids=${ids.join(",")}`, "_blank");
+}
+
+async function resetearTodoCpc() {
+    VetUI.cerrarMenusMas?.();
+    if (!confirm("¿ESTÁS SEGURO? Se borrarán TODOS los clientes, albaranes y bitácoras de Cuentas por Cobrar para empezar desde cero.")) {
+        return;
+    }
+    const clave = prompt("Ingresa la contraseña de administrador para confirmar el borrado:");
+    if (!clave) return;
+
+    try {
+        const res = await VetUI.api("/cuentas_por_cobrar/resetear-todo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: clave }),
+        });
+        if (!res || !res.ok) return;
+        VetUI.toast("Registros de Cuentas por Cobrar eliminados. Ya puedes importar tu corte limpio.", "ok", 4000);
+        if (typeof cargarDatosCpc === "function") await cargarDatosCpc();
+    } catch (err) {
+        VetUI.toast(err.message, "error");
+    }
+}
 cargarCpc();
 </script>
 {% endblock %}

@@ -4,10 +4,11 @@ from __future__ import annotations
 from datetime import date, datetime
 import re
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from core.cuentas_por_cobrar import bitacora, calculos, config as cpc_config, cruce_convenios, whatsapp as cpc_whatsapp
 from core.cuentas_por_cobrar.parser_qvet import parsear_excel_qvet
+from core.cuentas_por_cobrar.pdf_colaboradores import generar_pdf_deudas_colaboradores
 from shared.db import get_conn
 from shared.rutas import CPC_DIR
 from shared.templates_shared import templates
@@ -124,6 +125,79 @@ def _buscar_promesa_vigente(conn, cid: int):
     ).fetchone()
 
 
+def _tokens_albaran(valor: str) -> set[str]:
+    """Extrae números/códigos de albarán limpios (soporta '113738', '113738, 113758', 'ALB-113738')."""
+    if not valor:
+        return set()
+    tokens = set()
+    for parte in re.split(r"[,;/\s]+", str(valor).strip()):
+        p = parte.strip().upper()
+        if not p:
+            continue
+        tokens.add(p)
+        solo_digitos = re.sub(r"\D", "", p)
+        if len(solo_digitos) >= 3:
+            tokens.add(solo_digitos.lstrip("0") or "0")
+    return tokens
+
+
+def _detectar_convenios_saldados_por_albaran(conn, sucs: list[str]) -> list[str]:
+    """
+    Revisa convenios activos ('firmado', 'impreso') que tengan número de albarán registrado
+    (en convenios.albaran o convenios_pagos.albaran) y verifica si esos albaranes ya tienen
+    deuda <= 0 en cpc_albaranes dentro de las sucursales importadas.
+    """
+    if not sucs:
+        return []
+
+    placeholders = ",".join("?" for _ in sucs)
+    rows_alb = conn.execute(
+        f"""SELECT num_albaran, codigo_albaran, deuda
+            FROM cpc_albaranes
+            WHERE LOWER(sucursal) IN ({placeholders})""",
+        [s.lower() for s in sucs],
+    ).fetchall()
+
+    deuda_por_token: dict[str, float] = {}
+    for a in rows_alb:
+        deuda = float(a["deuda"] or 0)
+        for tok in (_tokens_albaran(a["num_albaran"]) | _tokens_albaran(a["codigo_albaran"])):
+            if tok not in deuda_por_token or deuda > deuda_por_token[tok]:
+                deuda_por_token[tok] = deuda
+
+    if not deuda_por_token:
+        return []
+
+    convs = conn.execute(
+        """SELECT id, folio, propietario, albaran
+           FROM convenios
+           WHERE estado IN ('firmado', 'impreso')"""
+    ).fetchall()
+
+    avisos = []
+    for c in convs:
+        tokens_conv = _tokens_albaran(c["albaran"])
+        pagos = conn.execute(
+            "SELECT albaran FROM convenios_pagos WHERE convenio_id = ? AND albaran != ''",
+            (c["id"],),
+        ).fetchall()
+        for p in pagos:
+            tokens_conv |= _tokens_albaran(p["albaran"])
+
+        if not tokens_conv:
+            continue
+
+        presentes = [t for t in tokens_conv if t in deuda_por_token]
+        if not presentes:
+            continue
+
+        if all(deuda_por_token[t] <= 0.01 for t in presentes):
+            albs_txt = ", ".join(sorted(presentes))
+            avisos.append(f"{c['folio']} — {c['propietario']} (Albarán {albs_txt})")
+
+    return avisos
+
+
 @router.get("", response_class=HTMLResponse)
 def index(request: Request):
     return templates.TemplateResponse("cuentas_por_cobrar.html", {"request": request})
@@ -200,6 +274,25 @@ async def guardar_plantilla_activa(request: Request):
     return JSONResponse({"ok": True, "activa": clave})
 
 
+@router.post("/resetear-todo")
+async def resetear_todo_cpc(request: Request):
+    data = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    clave = (data.get("password") or "").strip()
+    if clave != "240608":
+        return JSONResponse({"ok": False, "error": "Contraseña de administrador incorrecta."}, status_code=401)
+
+    conn = get_conn()
+    try:
+        conn.execute("DELETE FROM cpc_bitacora")
+        conn.execute("DELETE FROM cpc_albaranes")
+        conn.execute("DELETE FROM cpc_clientes")
+        conn.execute("DELETE FROM cpc_importaciones")
+        conn.commit()
+        return JSONResponse({"ok": True})
+    finally:
+        conn.close()
+
+
 @router.get("/{cid}")
 def detalle(cid: int):
     conn = get_conn()
@@ -226,81 +319,8 @@ def detalle(cid: int):
         conn.close()
 
 
-def _tokens_albaran(valor: str) -> set[str]:
-    """Extrae números/códigos de albarán limpios (soporta '113738', '113738, 113758', 'ALB-113738')."""
-    if not valor:
-        return set()
-    tokens = set()
-    for parte in re.split(r"[,;/\s]+", str(valor).strip()):
-        p = parte.strip().upper()
-        if not p:
-            continue
-        tokens.add(p)
-        solo_digitos = re.sub(r"\D", "", p)
-        if len(solo_digitos) >= 3:
-            tokens.add(solo_digitos.lstrip("0") or "0")
-    return tokens
-
-
-def _detectar_convenios_saldados_por_albaran(conn, sucs: list[str]) -> list[str]:
-    """
-    Revisa convenios activos ('firmado', 'impreso') que tengan número de albarán registrado
-    (en convenios.albaran o convenios_pagos.albaran) y verifica si esos albaranes ya tienen
-    deuda <= 0 en cpc_albaranes dentro de las sucursales importadas.
-    """
-    if not sucs:
-        return []
-
-    placeholders = ",".join("?" for _ in sucs)
-    rows_alb = conn.execute(
-        f"""SELECT num_albaran, codigo_albaran, deuda
-            FROM cpc_albaranes
-            WHERE LOWER(sucursal) IN ({placeholders})""",
-        [s.lower() for s in sucs],
-    ).fetchall()
-
-    deuda_por_token: dict[str, float] = {}
-    for a in rows_alb:
-        deuda = float(a["deuda"] or 0)
-        for tok in (_tokens_albaran(a["num_albaran"]) | _tokens_albaran(a["codigo_albaran"])):
-            if tok not in deuda_por_token or deuda > deuda_por_token[tok]:
-                deuda_por_token[tok] = deuda
-
-    if not deuda_por_token:
-        return []
-
-    convs = conn.execute(
-        """SELECT id, folio, propietario, albaran
-           FROM convenios
-           WHERE estado IN ('firmado', 'impreso')"""
-    ).fetchall()
-
-    avisos = []
-    for c in convs:
-        tokens_conv = _tokens_albaran(c["albaran"])
-        pagos = conn.execute(
-            "SELECT albaran FROM convenios_pagos WHERE convenio_id = ? AND albaran != ''",
-            (c["id"],),
-        ).fetchall()
-        for p in pagos:
-            tokens_conv |= _tokens_albaran(p["albaran"])
-
-        if not tokens_conv:
-            continue
-
-        presentes = [t for t in tokens_conv if t in deuda_por_token]
-        if not presentes:
-            continue
-
-        if all(deuda_por_token[t] <= 0.01 for t in presentes):
-            albs_txt = ", ".join(sorted(presentes))
-            avisos.append(f"{c['folio']} — {c['propietario']} (Albarán {albs_txt})")
-
-    return avisos
-
-
 @router.post("/importar")
-async def importar(archivo: UploadFile = File(...), rol: str = "admin"):
+async def importar(archivo: UploadFile = File(...), rol: str = "admin", modo: str = Form("completo")):
     if rol != "admin":
         return JSONResponse({"ok": False, "error": "Solo admin puede importar."}, status_code=403)
     if not archivo.filename or not archivo.filename.lower().endswith(".xlsx"):
@@ -349,7 +369,7 @@ async def importar(archivo: UploadFile = File(...), rol: str = "admin"):
                 codigos_vistos.add(alb["codigo_albaran"])
 
         sucs = parsed.get("sucursales") or []
-        if sucs:
+        if sucs and modo == "completo":
             placeholders = ",".join("?" for _ in sucs)
             rows_abiertos = conn.execute(
                 f"""SELECT id, codigo_albaran
@@ -430,6 +450,21 @@ async def importar(archivo: UploadFile = File(...), rol: str = "admin"):
             },
         })
 
+    finally:
+        conn.close()
+
+
+@router.post("/{cid}/limpiar-albaranes")
+def limpiar_albaranes_cliente(cid: int):
+    conn = get_conn()
+    try:
+        conn.execute("DELETE FROM cpc_albaranes WHERE cpc_cliente_id = ?", (cid,))
+        conn.execute(
+            "UPDATE cpc_clientes SET monto_total=0, monto_cobrado=0, saldo=0, n_albaranes=0 WHERE id = ?",
+            (cid,),
+        )
+        conn.commit()
+        return JSONResponse({"ok": True})
     finally:
         conn.close()
 
@@ -737,3 +772,50 @@ async def whatsapp_enviado(cid: int, request: Request):
         return JSONResponse({"ok": True})
     finally:
         conn.close()
+
+
+@router.get("/pdf-colaboradores")
+def pdf_deudas_colaboradores(ids: str = ""):
+    ids_lista = [int(x) for x in ids.split(",") if x.strip().isdigit()]
+    conn = get_conn()
+    try:
+        if ids_lista:
+            placeholders = ",".join("?" for _ in ids_lista)
+            clientes = conn.execute(
+                f"""SELECT * FROM cpc_clientes
+                    WHERE id IN ({placeholders})
+                    ORDER BY nombre COLLATE NOCASE ASC""",
+                ids_lista,
+            ).fetchall()
+        else:
+            clientes = conn.execute(
+                """SELECT * FROM cpc_clientes
+                   WHERE (estado = 'colaborador' OR es_colaborador = 1) AND saldo > 0
+                   ORDER BY nombre COLLATE NOCASE ASC"""
+            ).fetchall()
+
+        if not clientes:
+            raise HTTPException(404, "No hay colaboradores seleccionados con adeudo.")
+
+        datos_pdf = []
+        for c in clientes:
+            c_dict = _fila_cliente_a_dict(c)
+            albs = [
+                dict(a) for a in conn.execute(
+                    """SELECT * FROM cpc_albaranes
+                       WHERE cpc_cliente_id = ? AND deuda > 0
+                       ORDER BY fecha_albaran ASC""",
+                    (c_dict["id"],),
+                ).fetchall()
+            ]
+            datos_pdf.append({"cliente": c_dict, "albaranes": albs})
+    finally:
+        conn.close()
+
+    buf = generar_pdf_deudas_colaboradores(datos_pdf)
+    nombre = f"CPC_Colaboradores_{date.today().isoformat()}.pdf"
+    return StreamingResponse(
+        buf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{nombre}"', "Cache-Control": "no-store"},
+    )
