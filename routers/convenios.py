@@ -187,12 +187,82 @@ def editar(cid: int, request: Request):
 
 @router.get("/buscar-cliente")
 def buscar_cliente(q: str = "", rfc: str = ""):
+    termino = (q or "").strip()
+    if len(termino) < 2 and not rfc.strip():
+        return JSONResponse({"ok": True, "coincidencias": [], "ingreso": None})
+
     conn = get_conn()
     try:
-        ing = buscar_ingreso_por_cliente(conn, q, rfc)
+        coincidencias = []
+        vistos = set()
+
+        # 1. Buscar primero en Cuentas por Cobrar (fuente exacta de QVET con IDCLIENTE, teléfono y mascota/NHC)
+        palabras = [p for p in termino.split() if len(p) >= 2]
+        if palabras:
+            conds = " AND ".join(["LOWER(nombre) LIKE ?" for _ in palabras])
+            params = [f"%{p.lower()}%" for p in palabras]
+            rows_cpc = conn.execute(
+                f"""SELECT id, idcliente_qvet, nombre, telefono, saldo
+                    FROM cpc_clientes
+                    WHERE {conds}
+                    ORDER BY saldo DESC, nombre ASC
+                    LIMIT 12""",
+                params,
+            ).fetchall()
+
+            for r in rows_cpc:
+                alb = conn.execute(
+                    """SELECT paciente, nhc, num_albaran
+                       FROM cpc_albaranes
+                       WHERE cpc_cliente_id = ?
+                       ORDER BY id DESC LIMIT 1""",
+                    (r["id"],),
+                ).fetchone()
+                clave = (r["nombre"] or "").strip().lower()
+                vistos.add(clave)
+                coincidencias.append({
+                    "origen": "QVET / CPC",
+                    "id_cliente": r["idcliente_qvet"] or "",
+                    "propietario": r["nombre"] or "",
+                    "telefono": r["telefono"] or "",
+                    "mascota": (alb["paciente"] if alb else "") or "",
+                    "nhc": (alb["nhc"] if alb else "") or "",
+                    "albaran": (alb["num_albaran"] if alb else "") or "",
+                    "saldo": float(r["saldo"] or 0),
+                })
+
+        # 2. Buscar también en Recordatorios / Ingresos si faltan resultados
+        if palabras and len(coincidencias) < 12:
+            conds_rec = " AND ".join(["LOWER(cliente) LIKE ?" for _ in palabras])
+            params_rec = [f"%{p.lower()}%" for p in palabras]
+            rows_rec = conn.execute(
+                f"""SELECT cliente, mascota, telefono
+                    FROM recordatorios
+                    WHERE {conds_rec} AND cliente != ''
+                    GROUP BY LOWER(cliente)
+                    LIMIT 8""",
+                params_rec,
+            ).fetchall()
+            for r in rows_rec:
+                clave = (r["cliente"] or "").strip().lower()
+                if clave in vistos:
+                    continue
+                vistos.add(clave)
+                coincidencias.append({
+                    "origen": "Recordatorios",
+                    "id_cliente": "",
+                    "propietario": r["cliente"] or "",
+                    "telefono": r["telefono"] or "",
+                    "mascota": r["mascota"] or "",
+                    "nhc": "",
+                    "albaran": "",
+                    "saldo": 0,
+                })
+
+        ing = buscar_ingreso_por_cliente(conn, termino, rfc)
+        return JSONResponse({"ok": True, "coincidencias": coincidencias, "ingreso": ing})
     finally:
         conn.close()
-    return JSONResponse({"ok": True, "ingreso": ing})
 
 
 @router.post("/guardar")
@@ -263,20 +333,21 @@ async def guardar(request: Request, background_tasks: BackgroundTasks):
             data.get("fecha_vencimiento", ""), lugar_pago,
             cuenta_final, data.get("notas", ""),
             data.get("otorga", ""), data.get("autoriza", ""),
+            str(data.get("id_cliente") or "").strip(),
         )
 
         if cid:
             conn.execute(
                 """UPDATE convenios SET fecha=?, propietario=?, telefono=?, direccion=?, mascota=?, nhc=?,
                    monto_total=?, monto_letra=?, fecha_vencimiento=?, lugar_pago=?, cuenta_bancaria=?,
-                   notas=?, otorga=?, autoriza=?, actualizado_en=CURRENT_TIMESTAMP WHERE id=?""",
+                   notas=?, otorga=?, autoriza=?, id_cliente=?, actualizado_en=CURRENT_TIMESTAMP WHERE id=?""",
                 campos + (cid,),
             )
         else:
             cur = conn.execute(
                 """INSERT INTO convenios (fecha, propietario, telefono, direccion, mascota, nhc,
                    monto_total, monto_letra, fecha_vencimiento, lugar_pago, cuenta_bancaria,
-                   notas, otorga, autoriza, folio) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   notas, otorga, autoriza, id_cliente, folio) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 campos + (generar_folio(conn),),
             )
             cid = cur.lastrowid

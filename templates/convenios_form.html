@@ -54,15 +54,16 @@
         <div class="card card-body p-3">
             <div class="fw-bold small text-uppercase text-muted mb-2">Datos del propietario y mascota</div>
             <div class="row g-2">
-                <div class="col-8">
+                <div class="col-md-6 position-relative">
                     <label class="form-label small fw-bold">Nombre del propietario *</label>
-                    <input type="text" id="conv-propietario" required value="{{ conv.propietario if conv else '' }}"
-                           class="form-control form-control-sm" onblur="buscarClienteEnIngresos()">
+                    <input type="text" id="conv-propietario" autocomplete="off" value="{{ conv.propietario if conv else '' }}" class="form-control form-control-sm">
+                    <input type="hidden" id="inp-conv-id-cliente" value="{{ conv.id_cliente if conv else '' }}">
+                    <div id="sugerencias-cliente-conv" class="list-group shadow position-absolute w-100 d-none bg-white border" style="z-index: 9999; max-height: 220px; overflow-y: auto; top: 100%; left: 0;"></div>
                 </div>
                 <div class="col-4">
                     <label class="form-label small">RFC (opcional)</label>
                     <input type="text" id="conv-rfc" value="{{ conv.rfc if conv and conv.rfc else '' }}"
-                           class="form-control form-control-sm text-uppercase" onblur="buscarClienteEnIngresos()">
+                           class="form-control form-control-sm text-uppercase">
                 </div>
                 <div class="col-5">
                     <label class="form-label small">Teléfono</label>
@@ -368,6 +369,7 @@ async function guardarConvenio() {
 
     const payload = {
         id: CONV_ID,
+        id_cliente: document.getElementById("inp-conv-id-cliente")?.value || "",
         propietario: document.getElementById("conv-propietario").value.trim(),
         rfc: document.getElementById("conv-rfc").value.trim().toUpperCase(),
         telefono: document.getElementById("conv-telefono").value.trim(),
@@ -588,6 +590,73 @@ async function eliminarDocConvenio(nombreEnc) {
         VetUI.toast(err.message, "error");
     }
 }
+
+let timerBuscarCliConv = null;
+let ultimasCoincidenciasConv = [];
+
+const inpPropConv = document.getElementById("conv-propietario");
+const boxSugConv = document.getElementById("sugerencias-cliente-conv");
+
+inpPropConv?.addEventListener("input", () => {
+    clearTimeout(timerBuscarCliConv);
+    const q = inpPropConv.value.trim();
+    if (q.length < 3) {
+        boxSugConv?.classList.add("d-none");
+        return;
+    }
+    timerBuscarCliConv = setTimeout(async () => {
+        try {
+            const res = await VetUI.api(`/convenios/buscar-cliente?q=${encodeURIComponent(q)}`);
+            ultimasCoincidenciasConv = (res && res.coincidencias) || [];
+            if (!ultimasCoincidenciasConv.length || !boxSugConv) {
+                boxSugConv?.classList.add("d-none");
+                return;
+            }
+            boxSugConv.innerHTML = ultimasCoincidenciasConv.map((c, idx) => {
+                const sub = [
+                    c.origen,
+                    c.mascota ? `Mascota: ${c.mascota}` : "",
+                    c.saldo > 0 ? `Saldo CPC: ${VetUI.fmtMonto(c.saldo)}` : "",
+                ].filter(Boolean).join(" · ");
+                return `<button type="button" class="list-group-item list-group-item-action py-1 px-2 text-start" onclick="seleccionarCoincidenciaConv(${idx})">
+                    <div class="fw-semibold small">${VetUI.escapeHtml(c.propietario)}</div>
+                    <div class="text-muted" style="font-size:0.75rem;">${VetUI.escapeHtml(sub)}</div>
+                </button>`;
+            }).join("");
+            boxSugConv.classList.remove("d-none");
+        } catch (_) {}
+    }, 250);
+});
+
+function seleccionarCoincidenciaConv(idx) {
+    const c = ultimasCoincidenciasConv[idx];
+    if (!c) return;
+    if (inpPropConv) inpPropConv.value = c.propietario;
+    const inpId = document.getElementById("inp-conv-id-cliente");
+    if (inpId) inpId.value = c.id_cliente || "";
+
+    const setIfEmpty = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val && !el.value.trim()) el.value = val;
+    };
+    setIfEmpty("conv-telefono", c.telefono);
+    setIfEmpty("conv-mascota", c.mascota);
+    setIfEmpty("conv-nhc", c.nhc);
+
+    if (c.albaran && pagosLista.length && !(pagosLista[0].albaran || "").trim()) {
+        pagosLista[0].albaran = c.albaran;
+        renderizarPagosConv();
+    }
+
+    boxSugConv?.classList.add("d-none");
+    VetUI.toast("Datos vinculados con QVET", "ok", 2000);
+}
+
+document.addEventListener("click", (e) => {
+    if (boxSugConv && !boxSugConv.contains(e.target) && e.target !== inpPropConv) {
+        boxSugConv.classList.add("d-none");
+    }
+});
 
 if (CONV_ID) cargarDocsConvenio();
 
