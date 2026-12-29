@@ -1,7 +1,8 @@
 import inspect
 from fastapi.responses import JSONResponse
+from shared.db import get_conn
 from shared.supabase_client import get_supabase
-from core.inventarios.conteo_fisico import _SESIONES_MEMORIA, _guardar_codigo_permanente
+from core.inventarios.conteo_fisico import _guardar_codigo_permanente
 
 async def _resolver(obj):
     if inspect.isawaitable(obj):
@@ -9,13 +10,17 @@ async def _resolver(obj):
     return obj
 
 async def publicar_sesion_a_supabase(sesion_id: str):
-    sesion = _SESIONES_MEMORIA.get(sesion_id)
-    if not sesion:
-        return JSONResponse(status_code=404, content={"ok": False, "error": "Sesión no encontrada en memoria."})
+    with get_conn() as conn:
+        sesion = conn.execute("SELECT * FROM inv_conteo_sesiones WHERE id = ?", (sesion_id,)).fetchone()
+        if not sesion:
+            return JSONResponse(status_code=404, content={"ok": False, "error": "Sesión no encontrada."})
+        lineas = conn.execute(
+            "SELECT * FROM inv_conteo_lineas WHERE sesion_id = ? ORDER BY fila_excel ASC",
+            (sesion_id,),
+        ).fetchall()
 
     try:
         sb = await _resolver(get_supabase())
-
         await _resolver(sb.table("conteo_sesiones").delete().eq("id", sesion_id).execute())
 
         await _resolver(sb.table("conteo_sesiones").insert({
@@ -38,7 +43,7 @@ async def publicar_sesion_a_supabase(sesion_id: str):
                 "contado": l["contado"],
                 "observaciones": l["observaciones"],
             }
-            for l in sesion["lineas"]
+            for l in lineas
         ]
 
         for i in range(0, len(payload_lineas), 500):
@@ -49,33 +54,44 @@ async def publicar_sesion_a_supabase(sesion_id: str):
         return JSONResponse(status_code=500, content={"ok": False, "error": f"Error Supabase: {e}"})
 
 async def sincronizar_desde_supabase(sesion_id: str):
-    sesion = _SESIONES_MEMORIA.get(sesion_id)
-    if not sesion:
-        return JSONResponse(status_code=404, content={"ok": False, "error": "Sesión no encontrada en memoria."})
-
     try:
         sb = await _resolver(get_supabase())
         res = await _resolver(sb.table("conteo_lineas").select("*").eq("sesion_id", sesion_id).execute())
-        remotas = {r["linea_excel"]: r for r in (res.data or [])}
+        remotas = res.data or []
 
         actualizados = 0
-        for l in sesion["lineas"]:
-            rem = remotas.get(l["fila_excel"])
-            if not rem:
-                continue
-            if int(rem.get("contado") or 0) == 1:
-                l["cantidad_inventario"] = float(rem.get("cantidad_inventario") or 0)
-                l["contado"] = 1
-                l["diferencia"] = round(l["cantidad_inventario"] - l["stock_inicial"], 2)
-                if rem.get("observaciones"):
-                    l["observaciones"] = str(rem["observaciones"]).strip()
-                cb_rem = str(rem.get("codigo_barras") or "").strip()
-                if cb_rem and cb_rem != l["codigo_barras"]:
-                    l["codigo_barras"] = cb_rem
-                    _guardar_codigo_permanente(l["codigo"], cb_rem)
+        with get_conn() as conn:
+            for rem in remotas:
+                if int(rem.get("contado") or 0) != 1:
+                    continue
+                fila_ex = int(rem["linea_excel"])
+                row = conn.execute(
+                    "SELECT * FROM inv_conteo_lineas WHERE sesion_id = ? AND fila_excel = ?",
+                    (sesion_id, fila_ex),
+                ).fetchone()
+                if not row:
+                    continue
+
+                cant = float(rem.get("cantidad_inventario") or 0)
+                dif = round(cant - float(row["stock_inicial"]), 2)
+                obs = str(rem.get("observaciones") or row["observaciones"] or "").strip()
+                cb_rem = str(rem.get("codigo_barras") or row["codigo_barras"] or "").strip()
+
+                if cb_rem and cb_rem != row["codigo_barras"]:
+                    _guardar_codigo_permanente(row["codigo"], cb_rem)
+
+                conn.execute(
+                    """
+                    UPDATE inv_conteo_lineas
+                    SET cantidad_inventario = ?, diferencia = ?, contado = 1,
+                        observaciones = ?, codigo_barras = ?
+                    WHERE id = ?
+                    """,
+                    (cant, dif, obs, cb_rem, row["id"]),
+                )
                 actualizados += 1
 
-        return {"ok": True, "mensaje": f"Conteo actualizado desde App Móvil ({actualizados} productos contados)."}
+        return {"ok": True, "mensaje": f"Conteo sincronizado desde App Móvil ({actualizados} productos contados)."}
     except Exception as e:
         return JSONResponse(status_code=500, content={"ok": False, "error": f"Error Supabase: {e}"})
 

@@ -1,16 +1,28 @@
 import io
+import unicodedata
 import uuid
 from datetime import datetime
 from pathlib import Path
 import openpyxl
 
+from shared.db import get_conn
 from shared.rutas import INVENTARIOS_DIR, JSON_DIR
 from shared.json_store import leer_json, guardar_json
 
 CODIGOS_PERMANENTES_FILE = JSON_DIR / "inventarios_codigos.json"
 
-# Almacén en memoria RAM de sesiones activas (no llena SQLite)
-_SESIONES_MEMORIA: dict[str, dict] = {}
+def _norm(txt) -> str:
+    s = str(txt or "").strip().lower()
+    s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+    return " ".join(s.split())
+
+def _buscar_col(headers_norm: list[str], *candidatos: str, default: int | None = None) -> int | None:
+    for cand in candidatos:
+        c_norm = _norm(cand)
+        for idx, h in enumerate(headers_norm):
+            if h == c_norm or h.startswith(c_norm):
+                return idx
+    return default
 
 def _to_float(val) -> float:
     if val is None or str(val).strip() == "":
@@ -44,7 +56,7 @@ def _guardar_codigo_permanente(codigo_qvet: str, codigo_barras: str) -> None:
 
 def crear_sesion_conteo(ruta_excel: Path, nombre_sesion: str, sucursal: str, responsable: str = "") -> str:
     sesion_id = uuid.uuid4().hex[:8].upper()
-    nombre_archivo = f"tmp_conteo_{sesion_id}{ruta_excel.suffix.lower()}"
+    nombre_archivo = f"conteo_{sesion_id}{ruta_excel.suffix.lower()}"
     destino = INVENTARIOS_DIR / nombre_archivo
     destino.write_bytes(ruta_excel.read_bytes())
 
@@ -57,137 +69,176 @@ def crear_sesion_conteo(ruta_excel: Path, nombre_sesion: str, sucursal: str, res
         destino.unlink(missing_ok=True)
         raise ValueError("El archivo Excel de QVET no contiene filas de productos.")
 
-    headers = [str(h or "").strip().lower() for h in rows[0]]
-    idx_cod = headers.index("código") if "código" in headers else 0
-    idx_cb = headers.index("código de barras") if "código de barras" in headers else 1
-    idx_desc = headers.index("descripción1") if "descripción1" in headers else 2
-    idx_lote = headers.index("referencia lote") if "referencia lote" in headers else 7
-    idx_cad = headers.index("caducidad lote") if "caducidad lote" in headers else 8
-    idx_ini = headers.index("stock inicial") if "stock inicial" in headers else 9
-    idx_obs = next((i for i, h in enumerate(headers) if h.startswith("observaciones")), 12)
-
-    catalogo_cb = _cargar_catalogo_codigos()
-    hoy = datetime.now().date()
-    lineas = []
-
-    for fila_num, r in enumerate(rows[1:], start=2):
-        if not any(r):
-            continue
-        cod = _str_limpio(r[idx_cod] if idx_cod < len(r) else "")
-        desc = _str_limpio(r[idx_desc] if idx_desc < len(r) else "")
-        if not cod and not desc:
-            continue
-
-        cb_excel = _str_limpio(r[idx_cb] if idx_cb < len(r) else "")
-        # Si QVET trae CB, lo aprendemos; si viene vacío, usamos el guardado en memoria permanente
-        if cb_excel and cb_excel != cod:
-            _guardar_codigo_permanente(cod, cb_excel)
-        cb_efectivo = cb_excel or catalogo_cb.get(cod, "")
-
-        cad = _str_limpio(r[idx_cad] if idx_cad < len(r) else "")
-        alerta_cad = ""
-        if cad:
-            try:
-                dias = (datetime.strptime(cad[:10], "%d/%m/%Y").date() - hoy).days
-                if dias < 0:
-                    alerta_cad = "caducado"
-                elif dias <= 90:
-                    alerta_cad = "proximo"
-            except ValueError:
-                pass
-
-        lineas.append({
-            "id": fila_num,
-            "fila_excel": fila_num,
-            "codigo": cod,
-            "codigo_barras": cb_efectivo,
-            "descripcion": desc,
-            "lote": _str_limpio(r[idx_lote] if idx_lote < len(r) else ""),
-            "caducidad": cad,
-            "alerta_cad": alerta_cad,
-            "stock_inicial": _to_float(r[idx_ini] if idx_ini < len(r) else 0),
-            "cantidad_inventario": 0.0,
-            "diferencia": 0.0,
-            "contado": 0,
-            "observaciones": _str_limpio(r[idx_obs] if idx_obs < len(r) else ""),
-        })
+    headers_norm = [_norm(h) for h in rows[0]]
+    idx_cod = _buscar_col(headers_norm, "codigo", default=0)
+    idx_cb = _buscar_col(headers_norm, "codigo de barras", default=1)
+    idx_desc = _buscar_col(headers_norm, "descripcion1", "descripcion", default=2)
+    idx_lote = _buscar_col(headers_norm, "referencia lote", "lote", default=7)
+    idx_cad = _buscar_col(headers_norm, "caducidad lote", "caducidad", default=8)
+    idx_ini = _buscar_col(headers_norm, "stock inicial", default=9)
+    idx_obs = _buscar_col(headers_norm, "observaciones", default=12)
 
     titulo = nombre_sesion.strip() or f"Lista {sucursal.title()}"
     if responsable.strip():
         titulo = f"{titulo} ({responsable.strip()})"
 
-    _SESIONES_MEMORIA[sesion_id] = {
-        "id": sesion_id,
-        "nombre": titulo,
-        "sucursal": sucursal,
-        "archivo_tmp": nombre_archivo,
-        "creado_en": datetime.now().strftime("%H:%M"),
-        "lineas": lineas,
-    }
+    catalogo_cb = _cargar_catalogo_codigos()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO inv_conteo_sesiones (id, nombre, sucursal, archivo_original, creado_en)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (sesion_id, titulo, sucursal, nombre_archivo, ahora),
+        )
+
+        for fila_num, r in enumerate(rows[1:], start=2):
+            if not any(r):
+                continue
+            cod = _str_limpio(r[idx_cod] if idx_cod is not None and idx_cod < len(r) else "")
+            desc = _str_limpio(r[idx_desc] if idx_desc is not None and idx_desc < len(r) else "")
+            if not cod and not desc:
+                continue
+
+            cb_excel = _str_limpio(r[idx_cb] if idx_cb is not None and idx_cb < len(r) else "")
+            if cb_excel and cb_excel != cod:
+                _guardar_codigo_permanente(cod, cb_excel)
+            cb_efectivo = cb_excel or catalogo_cb.get(cod, "")
+
+            stock_ini = _to_float(r[idx_ini] if idx_ini is not None and idx_ini < len(r) else 0)
+            obs = _str_limpio(r[idx_obs] if idx_obs is not None and idx_obs < len(r) else "")
+
+            conn.execute(
+                """
+                INSERT INTO inv_conteo_lineas (
+                    sesion_id, fila_excel, codigo, codigo_barras, descripcion,
+                    lote, caducidad, stock_inicial, cantidad_inventario, diferencia, contado, observaciones
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)
+                """,
+                (
+                    sesion_id,
+                    fila_num,
+                    cod,
+                    cb_efectivo,
+                    desc,
+                    _str_limpio(r[idx_lote] if idx_lote is not None and idx_lote < len(r) else ""),
+                    _str_limpio(r[idx_cad] if idx_cad is not None and idx_cad < len(r) else ""),
+                    stock_ini,
+                    obs,
+                ),
+            )
     return sesion_id
 
 def obtener_datos_sesion(sesion_id: str | None = None) -> dict:
-    sesiones = [
-        {
-            "id": s["id"],
-            "nombre": s["nombre"],
-            "sucursal": s["sucursal"],
-            "creado_en": s["creado_en"],
-            "total": len(s["lineas"]),
-            "contados": sum(1 for l in s["lineas"] if l["contado"] == 1),
-        }
-        for s in reversed(list(_SESIONES_MEMORIA.values()))
-    ]
-    if not sesiones:
-        return {"sesiones": [], "activa": None, "lineas": [], "resumen": {}}
+    with get_conn() as conn:
+        sesiones_rows = conn.execute(
+            """
+            SELECT s.id, s.nombre, s.sucursal, s.creado_en,
+                   COUNT(l.id) AS total,
+                   COALESCE(SUM(CASE WHEN l.contado = 1 THEN 1 ELSE 0 END), 0) AS contados
+            FROM inv_conteo_sesiones s
+            LEFT JOIN inv_conteo_lineas l ON l.sesion_id = s.id
+            GROUP BY s.id
+            ORDER BY s.rowid DESC
+            """
+        ).fetchall()
 
-    id_obj = sesion_id if (sesion_id and sesion_id in _SESIONES_MEMORIA) else sesiones[0]["id"]
-    sesion = _SESIONES_MEMORIA[id_obj]
-    lineas = sesion["lineas"]
+        sesiones = [dict(r) for r in sesiones_rows]
+        if not sesiones:
+            return {"sesiones": [], "activa": None, "lineas": [], "resumen": {}}
+
+        id_obj = sesion_id if (sesion_id and any(s["id"] == sesion_id for s in sesiones)) else sesiones[0]["id"]
+        activa = next(s for s in sesiones if s["id"] == id_obj)
+
+        lineas = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM inv_conteo_lineas WHERE sesion_id = ? ORDER BY fila_excel ASC",
+                (id_obj,),
+            ).fetchall()
+        ]
+
+    hoy = datetime.now().date()
+    caducados = 0
+    for l in lineas:
+        l["alerta_cad"] = ""
+        if l["caducidad"]:
+            try:
+                dias = (datetime.strptime(l["caducidad"][:10], "%d/%m/%Y").date() - hoy).days
+                if dias < 0:
+                    l["alerta_cad"] = "caducado"
+                    caducados += 1
+                elif dias <= 90:
+                    l["alerta_cad"] = "proximo"
+            except ValueError:
+                pass
 
     resumen = {
         "total_filas": len(lineas),
         "contados": sum(1 for l in lineas if l["contado"] == 1),
         "con_diferencia": sum(1 for l in lineas if l["contado"] == 1 and l["diferencia"] != 0),
-        "caducados": sum(1 for l in lineas if l["alerta_cad"] == "caducado"),
+        "caducados": caducados,
     }
-    return {
-        "sesiones": sesiones,
-        "activa": {"id": sesion["id"], "nombre": sesion["nombre"], "sucursal": sesion["sucursal"]},
-        "lineas": lineas,
-        "resumen": resumen,
-    }
+    return {"sesiones": sesiones, "activa": activa, "lineas": lineas, "resumen": resumen}
 
 def registrar_escaneo(sesion_id: str, query: str, multiplicador: float = 1.0) -> dict:
-    sesion = _SESIONES_MEMORIA.get(sesion_id)
-    if not sesion:
-        return {"ok": False, "error": "La sesión expiró o fue cerrada."}
-
     q = query.strip()
     if not q:
         return {"ok": False, "error": "Código vacío"}
 
-    lineas = sesion["lineas"]
-    matches = [l for l in lineas if l["codigo_barras"] == q or l["codigo"] == q]
-    if not matches:
-        q_low = q.lower()
-        matches = [l for l in lineas if q_low in l["descripcion"].lower()][:15]
+    with get_conn() as conn:
+        matches = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT * FROM inv_conteo_lineas
+                WHERE sesion_id = ? AND (codigo_barras = ? OR codigo = ?)
+                ORDER BY fila_excel ASC
+                """,
+                (sesion_id, q, q),
+            ).fetchall()
+        ]
+        if not matches:
+            matches = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT * FROM inv_conteo_lineas
+                    WHERE sesion_id = ? AND descripcion LIKE ?
+                    ORDER BY fila_excel ASC LIMIT 15
+                    """,
+                    (sesion_id, f"%{q}%"),
+                ).fetchall()
+            ]
 
-    if not matches:
-        return {"ok": False, "no_encontrado": True, "codigo": q}
+        if not matches:
+            return {"ok": False, "no_encontrado": True, "codigo": q}
 
-    if len(matches) > 1:
-        return {
-            "ok": True,
-            "requiere_seleccion": True,
-            "multiplicador": multiplicador,
-            "opciones": matches,
-        }
+        if len(matches) > 1:
+            return {
+                "ok": True,
+                "requiere_seleccion": True,
+                "multiplicador": multiplicador,
+                "opciones": matches,
+            }
 
-    linea = matches[0]
-    linea["cantidad_inventario"] = round(linea["cantidad_inventario"] + multiplicador, 2)
-    linea["contado"] = 1
-    linea["diferencia"] = round(linea["cantidad_inventario"] - linea["stock_inicial"], 2)
+        linea = matches[0]
+        nueva_cant = round(linea["cantidad_inventario"] + multiplicador, 2)
+        nueva_dif = round(nueva_cant - linea["stock_inicial"], 2)
+        conn.execute(
+            """
+            UPDATE inv_conteo_lineas
+            SET cantidad_inventario = ?, diferencia = ?, contado = 1
+            WHERE id = ?
+            """,
+            (nueva_cant, nueva_dif, linea["id"]),
+        )
+        linea["cantidad_inventario"] = nueva_cant
+        linea["diferencia"] = nueva_dif
+        linea["contado"] = 1
+
     return {"ok": True, "requiere_seleccion": False, "linea": linea}
 
 def actualizar_linea_conteo(
@@ -200,63 +251,87 @@ def actualizar_linea_conteo(
     observaciones: str | None = None,
     vincular_cb: str | None = None,
 ) -> dict:
-    sesion = _SESIONES_MEMORIA.get(sesion_id)
-    if not sesion:
-        return {"ok": False, "error": "Sesión no encontrada"}
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM inv_conteo_lineas WHERE id = ? AND sesion_id = ?",
+            (linea_id, sesion_id),
+        ).fetchone()
+        if not row:
+            return {"ok": False, "error": "Línea no encontrada"}
 
-    linea = next((l for l in sesion["lineas"] if l["id"] == linea_id), None)
-    if not linea:
-        return {"ok": False, "error": "Línea no encontrada"}
+        nueva_cant = row["cantidad_inventario"]
+        if sumar is not None:
+            nueva_cant = round(nueva_cant + sumar, 2)
+        elif cantidad is not None:
+            nueva_cant = round(cantidad, 2)
 
-    if sumar is not None:
-        linea["cantidad_inventario"] = round(linea["cantidad_inventario"] + sumar, 2)
-    elif cantidad is not None:
-        linea["cantidad_inventario"] = round(cantidad, 2)
+        nueva_dif = round(nueva_cant - row["stock_inicial"], 2)
+        nuevo_lote = row["lote"] if lote is None else lote.strip()
+        nueva_cad = row["caducidad"] if caducidad is None else caducidad.strip()
+        nueva_obs = row["observaciones"] if observaciones is None else observaciones.strip()
+        nuevo_cb = row["codigo_barras"]
 
-    if lote is not None:
-        linea["lote"] = lote.strip()
-    if caducidad is not None:
-        linea["caducidad"] = caducidad.strip()
-    if observaciones is not None:
-        linea["observaciones"] = observaciones.strip()
-    if vincular_cb and vincular_cb.strip():
-        cb_limpio = vincular_cb.strip()
-        linea["codigo_barras"] = cb_limpio
-        _guardar_codigo_permanente(linea["codigo"], cb_limpio)
+        if vincular_cb and vincular_cb.strip():
+            nuevo_cb = vincular_cb.strip()
+            _guardar_codigo_permanente(row["codigo"], nuevo_cb)
 
-    linea["contado"] = 1
-    linea["diferencia"] = round(linea["cantidad_inventario"] - linea["stock_inicial"], 2)
-    return {"ok": True, "linea": linea}
+        conn.execute(
+            """
+            UPDATE inv_conteo_lineas
+            SET cantidad_inventario = ?, diferencia = ?, contado = 1,
+                lote = ?, caducidad = ?, observaciones = ?, codigo_barras = ?
+            WHERE id = ?
+            """,
+            (nueva_cant, nueva_dif, nuevo_lote, nueva_cad, nueva_obs, nuevo_cb, linea_id),
+        )
+        actualizado = dict(conn.execute("SELECT * FROM inv_conteo_lineas WHERE id = ?", (linea_id,)).fetchone())
+    return {"ok": True, "linea": actualizado}
 
 def exportar_excel_qvet_conteo(sesion_id: str) -> tuple[bytes, str]:
-    sesion = _SESIONES_MEMORIA.get(sesion_id)
-    if not sesion:
-        raise ValueError("Sesión no encontrada o ya finalizada")
+    with get_conn() as conn:
+        sesion = conn.execute("SELECT * FROM inv_conteo_sesiones WHERE id = ?", (sesion_id,)).fetchone()
+        if not sesion:
+            raise ValueError("Sesión no encontrada")
+        lineas = conn.execute(
+            "SELECT * FROM inv_conteo_lineas WHERE sesion_id = ? ORDER BY fila_excel ASC",
+            (sesion_id,),
+        ).fetchall()
 
-    ruta_orig = INVENTARIOS_DIR / sesion["archivo_tmp"]
+    ruta_orig = INVENTARIOS_DIR / sesion["archivo_original"]
     wb = openpyxl.load_workbook(ruta_orig)
     ws = wb.active
 
-    headers = [str(c.value or "").strip().lower() for c in ws[1]] # type: ignore
-    col_dif = (headers.index("diferencias") + 1) if "diferencias" in headers else 12
-    col_obs = next((i + 1 for i, h in enumerate(headers) if h.startswith("observaciones")), 13)
+    headers_norm = [_norm(c.value) for c in ws[1]] # type: ignore
+    idx_cant = _buscar_col(headers_norm, "cantidad inventario", "cantidad")
+    idx_dif = _buscar_col(headers_norm, "diferencias", "diferencia")
+    idx_obs = _buscar_col(headers_norm, "observaciones")
 
-    for l in sesion["lineas"]:
+    for l in lineas:
         r = l["fila_excel"]
-        dif_final = round(l["cantidad_inventario"] - l["stock_inicial"], 2) if l["contado"] == 1 else 0
-        ws.cell(row=r, column=col_dif).value = dif_final # type: ignore
-        if l["observaciones"]:
-            ws.cell(row=r, column=col_obs).value = l["observaciones"] # type: ignore
+        cant_final = l["cantidad_inventario"] if l["contado"] == 1 else l["stock_inicial"]
+        dif_final = round(cant_final - l["stock_inicial"], 2) if l["contado"] == 1 else 0
+
+        if idx_cant is not None:
+            ws.cell(row=r, column=idx_cant + 1).value = cant_final # type: ignore
+        if idx_dif is not None:
+            ws.cell(row=r, column=idx_dif + 1).value = dif_final # type: ignore
+        if idx_obs is not None and l["observaciones"]:
+            ws.cell(row=r, column=idx_obs + 1).value = l["observaciones"] # type: ignore
 
     buf = io.BytesIO()
     wb.save(buf)
+    wb.close()
     nombre_descarga = f"QVET_Conteo_{sesion['sucursal']}_{sesion_id}.xlsx"
     return buf.getvalue(), nombre_descarga
 
 def cerrar_y_limpiar_sesion(sesion_id: str) -> bool:
-    sesion = _SESIONES_MEMORIA.pop(sesion_id, None)
-    if not sesion:
-        return False
-    ruta_tmp = INVENTARIOS_DIR / sesion["archivo_tmp"]
-    ruta_tmp.unlink(missing_ok=True)
+    with get_conn() as conn:
+        sesion = conn.execute("SELECT * FROM inv_conteo_sesiones WHERE id = ?", (sesion_id,)).fetchone()
+        if not sesion:
+            return False
+        archivo = sesion["archivo_original"]
+        conn.execute("DELETE FROM inv_conteo_lineas WHERE sesion_id = ?", (sesion_id,))
+        conn.execute("DELETE FROM inv_conteo_sesiones WHERE id = ?", (sesion_id,))
+
+    (INVENTARIOS_DIR / archivo).unlink(missing_ok=True)
     return True
