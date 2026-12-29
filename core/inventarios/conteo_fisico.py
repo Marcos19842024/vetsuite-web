@@ -24,6 +24,13 @@ def _buscar_col(headers_norm: list[str], *candidatos: str, default: int | None =
                 return idx
     return default
 
+def _detectar_fila_encabezados(ws) -> tuple[int, list[str]]:
+    for idx_fila, row in enumerate(ws.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
+        norm = [_norm(v) for v in row]
+        if any(h in ("codigo", "codigo de barras", "descripcion1", "stock inicial") for h in norm):
+            return idx_fila, norm
+    return 1, [_norm(c.value) for c in ws[1]]
+
 def _to_float(val) -> float:
     if val is None or str(val).strip() == "":
         return 0.0
@@ -62,14 +69,14 @@ def crear_sesion_conteo(ruta_excel: Path, nombre_sesion: str, sucursal: str, res
 
     wb = openpyxl.load_workbook(destino, data_only=True)
     ws = wb.active
-    rows = list(ws.iter_rows(values_only=True)) # type: ignore
+    fila_header, headers_norm = _detectar_fila_encabezados(ws)
+    rows = list(ws.iter_rows(min_row=fila_header + 1, values_only=True)) # type: ignore
     wb.close()
 
-    if len(rows) < 2:
+    if not rows:
         destino.unlink(missing_ok=True)
         raise ValueError("El archivo Excel de QVET no contiene filas de productos.")
 
-    headers_norm = [_norm(h) for h in rows[0]]
     idx_cod = _buscar_col(headers_norm, "codigo", default=0)
     idx_cb = _buscar_col(headers_norm, "codigo de barras", default=1)
     idx_desc = _buscar_col(headers_norm, "descripcion1", "descripcion", default=2)
@@ -94,7 +101,7 @@ def crear_sesion_conteo(ruta_excel: Path, nombre_sesion: str, sucursal: str, res
             (sesion_id, titulo, sucursal, nombre_archivo, ahora),
         )
 
-        for fila_num, r in enumerate(rows[1:], start=2):
+        for fila_num, r in enumerate(rows, start=fila_header + 1):
             if not any(r):
                 continue
             cod = _str_limpio(r[idx_cod] if idx_cod is not None and idx_cod < len(r) else "")
@@ -301,20 +308,18 @@ def exportar_excel_qvet_conteo(sesion_id: str) -> tuple[bytes, str]:
     wb = openpyxl.load_workbook(ruta_orig)
     ws = wb.active
 
-    headers_norm = [_norm(c.value) for c in ws[1]] # type: ignore
-    idx_cant = _buscar_col(headers_norm, "cantidad inventario", "cantidad")
-    idx_dif = _buscar_col(headers_norm, "diferencias", "diferencia")
-    idx_obs = _buscar_col(headers_norm, "observaciones")
+    _, headers_norm = _detectar_fila_encabezados(ws)
+    idx_cant = _buscar_col(headers_norm, "cantidad inventario", "cantidad", default=10)
+    idx_dif = _buscar_col(headers_norm, "diferencias", "diferencia", default=11)
+    idx_obs = _buscar_col(headers_norm, "observaciones", default=12)
 
     for l in lineas:
         r = l["fila_excel"]
         cant_final = l["cantidad_inventario"] if l["contado"] == 1 else l["stock_inicial"]
         dif_final = round(cant_final - l["stock_inicial"], 2) if l["contado"] == 1 else 0
 
-        if idx_cant is not None:
-            ws.cell(row=r, column=idx_cant + 1).value = cant_final # type: ignore
-        if idx_dif is not None:
-            ws.cell(row=r, column=idx_dif + 1).value = dif_final # type: ignore
+        ws.cell(row=r, column=idx_cant + 1).value = cant_final # type: ignore
+        ws.cell(row=r, column=idx_dif + 1).value = dif_final # type: ignore
         if idx_obs is not None and l["observaciones"]:
             ws.cell(row=r, column=idx_obs + 1).value = l["observaciones"] # type: ignore
 
