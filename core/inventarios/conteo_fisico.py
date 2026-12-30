@@ -311,7 +311,7 @@ def exportar_excel_qvet_conteo(sesion_id: str) -> tuple[bytes, str]:
     _, headers_norm = _detectar_fila_encabezados(ws)
     idx_cant = _buscar_col(headers_norm, "cantidad inventario", "cantidad", default=10)
     idx_dif = _buscar_col(headers_norm, "diferencias", "diferencia", default=11)
-    idx_obs = _buscar_col(headers_norm, "observaciones", default=12)
+    idx_obs = _buscar_col(headers_norm, "observaciones", "observacion", "notas", default=12)
 
     for l in lineas:
         r = l["fila_excel"]

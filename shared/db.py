@@ -398,29 +398,25 @@ def init_db() -> None:
                 ON inv_ventas_crudas(producto, sucursal, fecha);
 
             CREATE TABLE IF NOT EXISTS inv_conteo_sesiones (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT PRIMARY KEY,
                 nombre TEXT NOT NULL,
                 sucursal TEXT NOT NULL,
                 archivo_original TEXT NOT NULL,
-                estado TEXT NOT NULL DEFAULT 'abierta',
                 creado_en TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS inv_conteo_lineas (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                sesion_id INTEGER NOT NULL,
+                sesion_id TEXT NOT NULL,
                 fila_excel INTEGER NOT NULL,
                 codigo TEXT NOT NULL,
                 codigo_barras TEXT DEFAULT '',
                 descripcion TEXT NOT NULL,
-                factor_conversion REAL DEFAULT 1,
-                unidad_venta TEXT DEFAULT '',
-                unidad_compra TEXT DEFAULT '',
-                tipo_control TEXT DEFAULT '',
                 lote TEXT DEFAULT '',
                 caducidad TEXT DEFAULT '',
                 stock_inicial REAL DEFAULT 0,
                 cantidad_inventario REAL DEFAULT 0,
+                diferencia REAL DEFAULT 0,
                 contado INTEGER DEFAULT 0,
                 observaciones TEXT DEFAULT '',
                 FOREIGN KEY (sesion_id) REFERENCES inv_conteo_sesiones(id) ON DELETE CASCADE

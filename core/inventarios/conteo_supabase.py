@@ -56,19 +56,34 @@ async def publicar_sesion_a_supabase(sesion_id: str):
 async def sincronizar_desde_supabase(sesion_id: str):
     try:
         sb = await _resolver(get_supabase())
-        res = await _resolver(sb.table("conteo_lineas").select("*").eq("sesion_id", sesion_id).execute())
+        res = await _resolver(sb.table("conteo_lineas").select("*").eq("sesion_id", sesion_id).eq("contado", 1).execute())
         remotas = res.data or []
+
+        if not remotas:
+            res_alt = await _resolver(sb.table("conteo_lineas").select("*").eq("contado", 1).execute())
+            remotas = res_alt.data or []
 
         actualizados = 0
         with get_conn() as conn:
             for rem in remotas:
-                if int(rem.get("contado") or 0) != 1:
-                    continue
-                fila_ex = int(rem["linea_excel"])
+                cod = str(rem.get("codigo") or "").strip()
+                lote = str(rem.get("lote") or "").strip()
+                fila_ex = int(rem.get("linea_excel") or 0)
+
                 row = conn.execute(
-                    "SELECT * FROM inv_conteo_lineas WHERE sesion_id = ? AND fila_excel = ?",
-                    (sesion_id, fila_ex),
+                    "SELECT * FROM inv_conteo_lineas WHERE sesion_id = ? AND fila_excel = ? AND codigo = ?",
+                    (sesion_id, fila_ex, cod),
                 ).fetchone()
+                if not row:
+                    row = conn.execute(
+                        "SELECT * FROM inv_conteo_lineas WHERE sesion_id = ? AND codigo = ? AND lote = ?",
+                        (sesion_id, cod, lote),
+                    ).fetchone()
+                if not row:
+                    row = conn.execute(
+                        "SELECT * FROM inv_conteo_lineas WHERE sesion_id = ? AND codigo = ?",
+                        (sesion_id, cod),
+                    ).fetchone()
                 if not row:
                     continue
 
@@ -98,6 +113,14 @@ async def sincronizar_desde_supabase(sesion_id: str):
 async def eliminar_sesion_supabase(sesion_id: str) -> None:
     try:
         sb = await _resolver(get_supabase())
+        await _resolver(sb.table("conteo_lineas").delete().eq("sesion_id", sesion_id).execute())
         await _resolver(sb.table("conteo_sesiones").delete().eq("id", sesion_id).execute())
+
+        # Si ya no quedan sesiones abiertas en SQLite local, limpia cualquier sesión huérfana previa en Supabase
+        with get_conn() as conn:
+            restantes = conn.execute("SELECT COUNT(*) FROM inv_conteo_sesiones").fetchone()[0]
+        if restantes == 0:
+            await _resolver(sb.table("conteo_lineas").delete().neq("sesion_id", "").execute())
+            await _resolver(sb.table("conteo_sesiones").delete().neq("id", "").execute())
     except Exception:
         pass

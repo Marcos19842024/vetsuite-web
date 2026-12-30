@@ -129,10 +129,11 @@ async def nueva_sesion_conteo(
     tmp.write_bytes(await archivo.read())
     try:
         sesion_id = crear_sesion_conteo(tmp, nombre, sucursal, responsable)
+        return {"ok": True, "sesion_id": sesion_id, "mensaje": "Lista cargada en memoria."}
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"ok": False, "error": f"Error al leer Excel: {e}"})
     finally:
         tmp.unlink(missing_ok=True)
-
-    return {"ok": True, "sesion_id": sesion_id, "mensaje": "Lista cargada en memoria."}
 
 @router.post("/conteo/escanear")
 async def api_conteo_escanear(request: Request):
