@@ -336,7 +336,7 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
     elif vista == "vacaciones":
         subtitulo_rep = "Control de Vacaciones"
     else:
-        subtitulo_rep = "Reporte de Horas Extras"
+        subtitulo_rep = "Reporte de Horas Devolutivas"
 
     titulo_head = Paragraph(
         f"<b>CLÍNICA VETERINARIA BAALAK · PRADO</b><br/>"
@@ -499,7 +499,7 @@ def generar_pdf_reporte_rh(vista: str, data: dict) -> io.BytesIO:
     jue_iso, mie_iso = jue_ini.isoformat(), mie_fin.isoformat()
 
     elementos.append(Paragraph(
-        f"<b>Reporte Semanal de Banco de Horas Extras</b><br/>"
+        f"<b>Reporte Semanal de Banco de Horas Devolutivas</b><br/>"
         f"<font size=8.5 color='#475569'>Periodo semanal: <b>Jueves {jue_ini.strftime('%d/%m/%Y')} al Miércoles {mie_fin.strftime('%d/%m/%Y')}</b> · Emitido: {datetime.now().strftime('%d/%m/%Y %H:%M')}</font>",
         styles["Normal"],
     ))
