@@ -15,17 +15,17 @@
 {# Barra de herramientas semanal estandarizada #}
 <div class="vet-toolbar">
     <div class="vet-toolbar-grupo">
-        <a href="/corte_semanal?anio={{ anio if semana > 1 else anio - 1 }}&semana={{ semana - 1 if semana > 1 else 52 }}"
-           class="btn btn-sm btn-outline-secondary" title="Semana anterior">
+        <button type="button" onclick="cambiarSemanaCorte(-1)"
+            class="btn btn-sm btn-outline-secondary" title="Semana anterior">
             <i class="ti ti-chevron-left"></i>
-        </a>
+        </button>
         <span class="badge bg-secondary px-2 py-1">
             W{{ "%02d"|format(semana) }} · {{ rango_legible }}
         </span>
-        <a href="/corte_semanal?anio={{ anio if semana < 52 else anio + 1 }}&semana={{ semana + 1 if semana < 52 else 1 }}"
-           class="btn btn-sm btn-outline-secondary" title="Semana siguiente">
+        <button type="button" onclick="cambiarSemanaCorte(1)"
+                class="btn btn-sm btn-outline-secondary" title="Semana siguiente">
             <i class="ti ti-chevron-right"></i>
-        </a>
+        </button>
         <span class="badge {{ 'bg-secondary' if meta.estado == 'cerrada' else 'bg-success' }}" id="badge-estado-semana">
             {{ "Cerrada" if meta.estado == "cerrada" else "Abierta" }}
         </span>

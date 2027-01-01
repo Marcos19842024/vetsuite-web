@@ -622,13 +622,23 @@ function cambiarTabRh(tab, btn) {
     document.getElementById("panel-rh-docs")?.classList.toggle("d-none", tab !== "docs");
 }
 
-function cambiarSemanaRh(delta) {
-    let s = rhState.semana + delta;
-    let a = rhState.anio;
-    if (s < 1) { a -= 1; s = 52; }
-    if (s > 52) { a += 1; s = 1; }
-    rhState.anio = a;
-    rhState.semana = s;
+function semanasEnAnioIso(anio) {
+    const dic28 = new Date(Date.UTC(anio, 11, 28));
+    const diaSem = dic28.getUTCDay() || 7;
+    dic28.setUTCDate(dic28.getUTCDate() + 4 - diaSem);
+    const inicioAnio = new Date(Date.UTC(dic28.getUTCFullYear(), 0, 1));
+    return Math.ceil((((dic28 - inicioAnio) / 86400000) + 1) / 7);
+}
+
+function cambiarSemanaRh(d) {
+    rhState.semana += d;
+    if (rhState.semana < 1) {
+        rhState.anio--;
+        rhState.semana = semanasEnAnioIso(rhState.anio);
+    } else if (rhState.semana > semanasEnAnioIso(rhState.anio)) {
+        rhState.anio++;
+        rhState.semana = 1;
+    }
     cargarDatosRh();
 }
 
