@@ -446,11 +446,24 @@ document.getElementById("form-celda")?.addEventListener("submit", async (e) => {
     }
 });
 
+function semanasEnAnioIso(anio) {
+    const dic28 = new Date(Date.UTC(anio, 11, 28));
+    const diaSem = dic28.getUTCDay() || 7;
+    dic28.setUTCDate(dic28.getUTCDate() + 4 - diaSem);
+    const inicioAnio = new Date(Date.UTC(dic28.getUTCFullYear(), 0, 1));
+    return Math.ceil((((dic28 - inicioAnio) / 86400000) + 1) / 7);
+}
+
 function cambiarSemanaCorte(delta) {
     let nuevaSem = SEMANA + delta;
     let nuevoAnio = ANIO;
-    if (nuevaSem < 1) { nuevoAnio--; nuevaSem = 52; }
-    if (nuevaSem > 52) { nuevoAnio++; nuevaSem = 1; }
+    if (nuevaSem < 1) {
+        nuevoAnio--;
+        nuevaSem = semanasEnAnioIso(nuevoAnio);
+    } else if (nuevaSem > semanasEnAnioIso(nuevoAnio)) {
+        nuevoAnio++;
+        nuevaSem = 1;
+    }
     window.location.href = `/corte_semanal?anio=${nuevoAnio}&semana=${nuevaSem}`;
 }
 
